@@ -4,7 +4,7 @@ process MIPWRANGLER_PROCESS_SAMPLE {
 
     input:
     tuple val(sample_name), path(fastqs, stageAs: "fastqs/*")
-    path mip_arms_fnp
+    path mip_arms_fnps, stageAs: "mipArms/*"
 
     output:
     tuple val(sample_name), path("perSample/${sample_name}.barcodeCorrected.fastq.gz"), path("perSample/${sample_name}.barcodeCorrected.fastq.gz.idx"), emit: barcode_corrected
@@ -13,6 +13,8 @@ process MIPWRANGLER_PROCESS_SAMPLE {
     path "perSample/${sample_name}.log.json", emit: log
 
     script:
+    // one or several (combined panels) arms tables
+    def mip_arms_arg = (mip_arms_fnps instanceof List ? mip_arms_fnps : [mip_arms_fnps]).collect { fnp -> fnp.toString() }.join(',')
     // extraction, stitching, quality filtering and barcode correction of one sample in memory
     def extra_args = task.ext.args ?: ''
     def fastq_list = fastqs.collect { fq -> fq.toString() }.join(',')
@@ -20,7 +22,7 @@ process MIPWRANGLER_PROCESS_SAMPLE {
     ${params.mipwrangler_exe} mipProcessSample \\
         --sample ${sample_name} \\
         --fastqs ${fastq_list} \\
-        --mipArmsFilename ${mip_arms_fnp} \\
+        --mipArmsFilename ${mip_arms_arg} \\
         --outDir perSample \\
         --allowableErrors ${params.mipwrangler_allowable_errors} \\
         --wiggleRoom ${params.mipwrangler_wiggle_room} \\

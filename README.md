@@ -345,7 +345,7 @@ nextflow run elucidatornf/nanopore_clustering.nf \
 
 ### MIP analysis — `mipwrangler.nf`
 
-**Required:** `--input_fastq_dir`, `--mipwrangler_mip_arms_fnp`, `--outdir`.
+**Required:** `--input_fastq_dir`, `--mipwrangler_mip_arms_fnp` (several tables can be separated by commas for combined panels; each table's `mipset` becomes a reaction in the PMO), `--outdir`.
 
 Analyses molecular inversion probe (MIP) captures with MIPWrangler's slim pipeline:
 1. `mipProcessSample` runs once per sample. It extracts, stitches, quality filters and barcode (UMI) corrects that sample's reads in memory.

@@ -6,7 +6,7 @@ process MIPWRANGLER_MERGE_BATCHES {
     input:
     path batch_files, stageAs: "batches/*"
     path stats_files, stageAs: "perSample/*"
-    path mip_arms_fnp
+    path mip_arms_fnps, stageAs: "mipArms/*"
     path(meta_fnp, name: 'meta.tsv')
     val pub_dir
 
@@ -19,6 +19,8 @@ process MIPWRANGLER_MERGE_BATCHES {
     path "finalResults/mergeLog.json", emit: log
 
     script:
+    // one or several (combined panels) arms tables
+    def mip_arms_arg = (mip_arms_fnps instanceof List ? mip_arms_fnps : [mip_arms_fnps]).collect { fnp -> fnp.toString() }.join(',')
     // final tables and the PMO (reads and UMIs per haplotype, read counts by stage per sample and mip family)
     def extra_args = task.ext.args ?: ''
     def panel_arg = params.mipwrangler_pmo_panel_name ? "--pmoPanelName ${params.mipwrangler_pmo_panel_name}" : ''
@@ -30,7 +32,7 @@ process MIPWRANGLER_MERGE_BATCHES {
     ${params.mipwrangler_exe} mipMergeBatches \\
         --batchDir batches \\
         --perSampleDir perSample \\
-        --mipArmsFilename ${mip_arms_fnp} \\
+        --mipArmsFilename ${mip_arms_arg} \\
         --outDir finalResults \\
         \${meta_arg} ${panel_arg} ${extra_args}
     """
