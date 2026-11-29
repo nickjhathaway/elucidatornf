@@ -348,8 +348,8 @@ nextflow run elucidatornf/nanopore_clustering.nf \
 **Required:** `--input_fastq_dir`, `--mipwrangler_mip_arms_fnp` (several tables can be separated by commas for combined panels; each table's `mipset` becomes a reaction in the PMO), `--outdir`.
 
 Analyses molecular inversion probe (MIP) captures with MIPWrangler's slim pipeline:
-1. `mipProcessSample` runs once per sample. It extracts, stitches, quality filters and barcode (UMI) corrects that sample's reads in memory.
-2. `mipPopulationClusteringBatch` runs once per batch of `--mipwrangler_families_per_batch` mip families. It removes barcodes shared with other samples at low coverage, clusters each sample, and clusters the population.
+1. `mipProcessSample` runs once per sample. It extracts, stitches, quality filters and barcode (UMI) corrects that sample's reads in memory. With `--mipwrangler_no_contam_correction` it also clusters the sample.
+2. `mipPopulationClusteringBatch` runs once per batch of `--mipwrangler_families_per_batch` mip families, in memory. It removes barcodes shared with other samples at low coverage, clusters each sample (unless step 1 did), and clusters the population.
 3. `mipMergeBatches` writes `finalResults/`:
    - `PMO.json.gz`, with reads and UMIs for each haplotype and read counts at each stage for each sample and mip family;
    - `allInfo.tab.txt.gz`, the final haplotypes;

@@ -7,7 +7,8 @@ process MIPWRANGLER_PROCESS_SAMPLE {
     path mip_arms_fnps, stageAs: "mipArms/*"
 
     output:
-    tuple val(sample_name), path("perSample/${sample_name}.barcodeCorrected.fastq.gz"), path("perSample/${sample_name}.barcodeCorrected.fastq.gz.idx"), emit: barcode_corrected
+    // the barcode corrected reads, or with no contamination correction the sample's clusters (--clusterSamples)
+    tuple val(sample_name), path("perSample/${sample_name}.{barcodeCorrected,sampleClusters}.fastq.gz"), path("perSample/${sample_name}.{barcodeCorrected,sampleClusters}.fastq.gz.idx"), emit: per_sample_reads
     path "perSample/${sample_name}.targetStats.tsv", emit: target_stats
     path "perSample/${sample_name}.sampleStats.tsv", emit: sample_stats
     path "perSample/${sample_name}.log.json", emit: log
@@ -18,6 +19,14 @@ process MIPWRANGLER_PROCESS_SAMPLE {
     // extraction, stitching, quality filtering and barcode correction of one sample in memory
     def extra_args = task.ext.args ?: ''
     def fastq_list = fastqs.collect { fq -> fq.toString() }.join(',')
+    // contamination correction is the only step that needs every sample, without it each sample is clustered here
+    def cluster_arg = ''
+    if (params.mipwrangler_no_contam_correction) {
+        cluster_arg = '--clusterSamples'
+        if (params.mipwrangler_clustering_args) {
+            cluster_arg += " --clusteringArgs '${params.mipwrangler_clustering_args}'"
+        }
+    }
     """
     ${params.mipwrangler_exe} mipProcessSample \\
         --sample ${sample_name} \\
@@ -27,6 +36,6 @@ process MIPWRANGLER_PROCESS_SAMPLE {
         --allowableErrors ${params.mipwrangler_allowable_errors} \\
         --wiggleRoom ${params.mipwrangler_wiggle_room} \\
         --minCaptureLength ${params.mipwrangler_min_capture_length} \\
-        ${params.mipwrangler_process_sample_args} ${extra_args}
+        ${cluster_arg} ${params.mipwrangler_process_sample_args} ${extra_args}
     """
 }

@@ -16,7 +16,7 @@ process MIPWRANGLER_POPULATION_CLUSTERING_BATCH {
     script:
     // one or several (combined panels) arms tables
     def mip_arms_arg = (mip_arms_fnps instanceof List ? mip_arms_fnps : [mip_arms_fnps]).collect { fnp -> fnp.toString() }.join(',')
-    // contamination correction, per sample clustering and population clustering for a batch of mip families
+    // contamination correction, per sample clustering (unless mipProcessSample did it) and population clustering for a batch of mip families
     def extra_args = task.ext.args ?: ''
     def contam_arg = params.mipwrangler_no_contam_correction ? '--noContamCorrection' : ''
     def clustering_arg = params.mipwrangler_clustering_args ? "--clusteringArgs '${params.mipwrangler_clustering_args}'" : ''

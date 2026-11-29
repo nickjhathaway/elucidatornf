@@ -102,8 +102,9 @@ Please correct the above issues and re-run.
 
     //
     // 2) population clustering in batches of mip families, each batch sees every sample's barcode corrected reads
+    //    (or its clusters, when there's no contamination correction)
     //
-    def per_sample_reads_ch = MIPWRANGLER_PROCESS_SAMPLE.out.barcode_corrected
+    def per_sample_reads_ch = MIPWRANGLER_PROCESS_SAMPLE.out.per_sample_reads
         .flatMap { _sample, fastq, idx -> [fastq, idx] }
         .collect()
     def batch_size = params.mipwrangler_families_per_batch as int
