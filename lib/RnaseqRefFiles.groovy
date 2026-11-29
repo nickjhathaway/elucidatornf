@@ -25,6 +25,13 @@ class RnaseqRefFiles {
 
   static final List<String> BWA_INDEX_EXTENSIONS = ['amb', 'ann', 'bwt', 'pac', 'sa']
 
+  // joint quant inputs: param -> expected name under --rnaseq_ref_files_dir (plain or .gz).
+  // Only needed when the joint quant runs; pf_transcripts falls back to the host2 FASTA.
+  static final Map<String, String> JOINT_QUANT_EXPECTED = [
+    rnaseq_pf_genome_fnp      : 'pf_genome.fasta',
+    rnaseq_pf_transcripts_fnp : 'pf_transcripts.fasta',
+  ]
+
   /**
   * elucidator extractByCountingUniqKmersFromSets uses nonUniqueKmers_<table name> from the
   * table's directory when it exists; returns that file, or null when there is none.
@@ -62,6 +69,123 @@ class RnaseqRefFiles {
       }
     }
     return [files: files, sources: sources, errors: errors]
+  }
+
+  /**
+  * Inputs of the joint quant of the PathWeaver contigs, which runs when --rnaseq_joint_quant is on and
+  * there are PathWeaver sets. Returns [enabled, files: param -> Path, sources, hmms: set -> Path, errors].
+  * HMMs come from --rnaseq_joint_quant_hmms ('<set>:<file>,...'), otherwise hmm_<set>.txt[.gz] in the
+  * reference directory for each set that has one; sets without an HMM get no domains. The gene sets come
+  * from their flag, else vsa_gene_sets.tsv[.gz] in the reference directory, else the pipeline default.
+  */
+  static Map resolveJointQuant(Map params, List<String> sets, String defaultGeneSets, Closure toPath) {
+    def files = [:]
+    def sources = [:]
+    def hmms = [:]
+    def errors = []
+    def enabled = params.rnaseq_joint_quant.toString().toBoolean() && !sets.isEmpty()
+    if( !enabled ) return [enabled: false, files: files, sources: sources, hmms: hmms, errors: errors]
+
+    def refDir = params.rnaseq_ref_files_dir ? toPath(params.rnaseq_ref_files_dir.toString()) as Path : null
+    def inRefDir = { String name ->
+      if( refDir == null || !Files.isDirectory(refDir) ) return null
+      return [name, "${name}.gz"].collect { n -> refDir.resolve(n) }.find { f -> Files.isRegularFile(f) }
+    }
+    JOINT_QUANT_EXPECTED.each { param, expectedName ->
+      if( params[param] ) {
+        files[param] = toPath(params[param].toString())
+        sources[param] = "--${param}"
+      }
+      else {
+        def found = inRefDir(expectedName)
+        if( found ) {
+          files[param] = found
+          sources[param] = "--rnaseq_ref_files_dir (${found.fileName})"
+        }
+      }
+    }
+    if( !files.rnaseq_pf_genome_fnp )
+      errors << "the joint quant needs the Pf genome (salmon decoys): put pf_genome.fasta[.gz] in --rnaseq_ref_files_dir, set --rnaseq_pf_genome_fnp, or turn it off with --rnaseq_joint_quant false"
+    if( !files.rnaseq_pf_transcripts_fnp )
+      sources.rnaseq_pf_transcripts_fnp = 'the host2 FASTA sequences not listed in the host2 contigs file'
+
+    def refGeneSets = params.rnaseq_joint_quant_gene_sets_fnp ? null : inRefDir('vsa_gene_sets.tsv')
+    if( params.rnaseq_joint_quant_gene_sets_fnp ) {
+      files.rnaseq_joint_quant_gene_sets_fnp = toPath(params.rnaseq_joint_quant_gene_sets_fnp.toString())
+      sources.rnaseq_joint_quant_gene_sets_fnp = '--rnaseq_joint_quant_gene_sets_fnp'
+    }
+    else if( refGeneSets ) {
+      files.rnaseq_joint_quant_gene_sets_fnp = refGeneSets
+      sources.rnaseq_joint_quant_gene_sets_fnp = "--rnaseq_ref_files_dir (${refGeneSets.fileName})".toString()
+    }
+    else {
+      files.rnaseq_joint_quant_gene_sets_fnp = toPath(defaultGeneSets)
+      sources.rnaseq_joint_quant_gene_sets_fnp = 'pipeline default'
+    }
+
+    if( params.rnaseq_joint_quant_hmms ) {
+      params.rnaseq_joint_quant_hmms.toString().tokenize(',')*.trim().findAll { e -> e }.each { entry ->
+        def parts = entry.split(':', 2)
+        if( parts.size() != 2 || !parts[0] || !parts[1] )
+          errors << "--rnaseq_joint_quant_hmms entry '${entry}' is not <set>:<hmm file>".toString()
+        else if( !(parts[0] in sets) )
+          errors << "--rnaseq_joint_quant_hmms names set '${parts[0]}', which is not in --rnaseq_pathweaver_gene_sets (${sets.join(',')})".toString()
+        else
+          hmms[parts[0]] = toPath(parts[1])
+      }
+    }
+    else {
+      sets.each { set ->
+        def found = inRefDir("hmm_${set}.txt")
+        if( found ) hmms[set] = found
+      }
+    }
+
+    def check = { String label, Path f, Closure test ->
+      try { test(f).each { problem -> errors << "${label} ${problem}\n      file: ${f}".toString() } }
+      catch( Exception e ) { errors << "could not read ${label} ${f}: ${e.message}".toString() }
+    }
+    ['rnaseq_pf_genome_fnp', 'rnaseq_pf_transcripts_fnp'].each { param ->
+      if( files[param] ) check(param, files[param] as Path) { Path f -> checkFasta(f) }
+    }
+    check('rnaseq_joint_quant_gene_sets_fnp', files.rnaseq_joint_quant_gene_sets_fnp as Path) { Path f -> checkGeneSets(f, sets) }
+    hmms.each { set, f -> check("${set} HMM", f as Path) { Path p -> checkHmm(p) } }
+    return [enabled: true, files: files, sources: sources, hmms: hmms, errors: errors]
+  }
+
+  static String describeJointQuant(Map jq) {
+    if( !jq.enabled ) return '  joint quant: off'
+    def lines = ['rnaseq_pf_genome_fnp', 'rnaseq_pf_transcripts_fnp', 'rnaseq_joint_quant_gene_sets_fnp'].collect { param ->
+      "  ${param}: ${jq.files[param] ?: ''}  [${jq.sources[param]}]".toString()
+    }
+    lines << "  joint quant domain HMMs: ${jq.hmms ? jq.hmms.collect { set, f -> "${set}=${f}" }.join(', ') : 'none'}".toString()
+    return lines.join('\n')
+  }
+
+  static List<String> checkFasta(Path f) {
+    if( !Files.isRegularFile(f) ) return ['does not exist']
+    if( Files.size(f) == 0 ) return ['is empty']
+    if( firstNonSpaceChar(openMaybeGz(f)) != '>' ) return ['is not a FASTA file (does not start with \'>\')']
+    return []
+  }
+
+  /** gene -> set table with a "gene<TAB>set" header; at least one gene must be in one of the sets. */
+  static List<String> checkGeneSets(Path f, List<String> sets) {
+    if( !Files.isRegularFile(f) ) return ['does not exist']
+    def lines = f.readLines().findAll { l -> l.trim() }
+    if( !lines || lines[0].split('\t').toList().take(2) != ['gene', 'set'] )
+      return ["does not start with a 'gene<TAB>set' header"]
+    def inSets = lines.drop(1).count { l -> l.split('\t').size() >= 2 && l.split('\t')[1] in sets }
+    if( inSets == 0 ) return ["lists no genes of the PathWeaver sets (${sets.join(',')})".toString()]
+    return []
+  }
+
+  static List<String> checkHmm(Path f) {
+    if( !Files.isRegularFile(f) ) return ['does not exist']
+    def first = null
+    new BufferedReader(new InputStreamReader(openMaybeGz(f))).withCloseable { r -> first = r.readLine() }
+    if( !first?.startsWith('HMMER3') ) return ['is not a HMMER3 model file (first line does not start with HMMER3)']
+    return []
   }
 
   /** One line per input with where it came from, plus the non-unique k-mer tables picked up. */

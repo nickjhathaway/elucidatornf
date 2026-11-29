@@ -726,6 +726,27 @@
             "default": "--headlessTailessLenCutOff 200 --trimAllShortTips --autoDetermineKCuts --autoDetermineKCutsOnNodeCount",
             "description": "arguments for PathWeaver SeqsExtractPathways; the inputs, --revCompMate, output, threads and sample name are set by the pipeline"
         },
+        "rnaseq_joint_quant": {
+            "type": "boolean",
+            "default": true,
+            "description": "salmon on the host-removed reads with the Pf transcripts plus each sample's PathWeaver contigs (joint_quants/), so contig counts share units with the transcript quants; needs PathWeaver sets"
+        },
+        "rnaseq_pf_genome_fnp": {
+            "type": "string",
+            "description": "Pf genome FASTA used as salmon decoys by the joint quant; default pf_genome.fasta[.gz] in --rnaseq_ref_files_dir"
+        },
+        "rnaseq_pf_transcripts_fnp": {
+            "type": "string",
+            "description": "Pf transcript FASTA for the joint quant; default pf_transcripts.fasta[.gz] in --rnaseq_ref_files_dir, else the host2 sequences not listed in the host2 contigs file"
+        },
+        "rnaseq_joint_quant_gene_sets_fnp": {
+            "type": "string",
+            "description": "gene<TAB>set table of the 3D7 genes of each PathWeaver set; default vsa_gene_sets.tsv in --rnaseq_ref_files_dir, else assets/rnaseq_pf3d7_vsa_gene_sets.tsv"
+        },
+        "rnaseq_joint_quant_hmms": {
+            "type": "string",
+            "description": "'<set>:<HMMER3 file>,...' domain models searched on the contigs; default hmm_<set>.txt[.gz] in --rnaseq_ref_files_dir"
+        },
         "wgs_host1_filter_genome_fasta_fnp": {
             "type": "string",
             "description": "the filename path to the first filter genome file"

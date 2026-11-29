@@ -35,6 +35,8 @@ include { RNASEQ_RUN_SUMMARY } from '../../../modules/local/rnaseq_summary'
 include { RNASEQ_RESULTS_README } from '../../../modules/local/rnaseq_summary'
 
 include { PATHWEAVER_ASSEMBLE_SORTED } from '../../../modules/local/pathweaver_assemble_sorted'
+include { RNASEQ_JOINT_QUANT_REFS } from '../../../modules/local/rnaseq_joint_quant'
+include { RNASEQ_JOINT_QUANT } from '../../../modules/local/rnaseq_joint_quant'
 
 
 // Published per-sample outputs that the cohort-level steps (quant combining,
@@ -62,6 +64,12 @@ def pathweaverInputs(sets, pathweaver_dir, sample_id, fastqs) {
         }
 }
 
+// per-sample tables of the joint quant, published in joint_quants/
+def jointQuantTables(joint_dir, sample_id) {
+    return ['set_counts', 'pathweaver_group_counts', 'contig_counts', 'vsa_gene_counts']
+        .collect { table -> file("${joint_dir}/${sample_id}_${table}.tsv") }
+}
+
 // A sample is skipped only when every output above exists; anything less reruns it in full.
 def rnaseqSampleComplete(output_dir, sample_id) {
     def outs = rnaseqPublishedOutputs(output_dir, sample_id)
@@ -82,6 +90,7 @@ workflow RUN_RNASEQ_PROCESS_PF{
     single_cell_seurat_r_object_fnp
     kmer_filter_table_fnp // k-mer sets whose reads are removed before sorting (e.g. mycoplasma, Pf rRNA)
     kmer_sort_table_fnp   // k-mer sets to sort the remaining reads into (e.g. vars, rifins, stevors)
+    joint_quant           // joint quant inputs, from RnaseqRefFiles.resolveJointQuant
     main:
 
     /********************************
@@ -410,6 +419,10 @@ workflow RUN_RNASEQ_PROCESS_PF{
         kmer_sort_table        : "${kmer_sort_table_fnp}",
         single_cell            : "${single_cell_seurat_r_object_fnp}",
         non_unique_kmer_tables : [kmer_filter_non_unique, kmer_sort_non_unique].findAll { f -> f }.collect { f -> f.name }.join(', ') ?: 'none',
+        joint_pf_genome        : joint_quant.enabled ? "${joint_quant.files.rnaseq_pf_genome_fnp}" : 'joint quant off',
+        joint_pf_transcripts   : joint_quant.enabled ? (joint_quant.files.rnaseq_pf_transcripts_fnp ? "${joint_quant.files.rnaseq_pf_transcripts_fnp}" : 'host2 sequences not in the host2 contigs file') : 'joint quant off',
+        joint_gene_sets        : joint_quant.enabled ? "${joint_quant.files.rnaseq_joint_quant_gene_sets_fnp}" : 'joint quant off',
+        joint_hmms             : joint_quant.enabled ? (joint_quant.hmms.collect { set, f -> "${set}: ${f}" }.join(', ') ?: 'none') : 'joint quant off',
     ]
     RNASEQ_RESULTS_README(RNASEQ_RUN_SUMMARY.out.map { run_summary ->
         tuple(run_summary, file("${projectDir}/assets/rnaseq_results_README.md"), readme_refs, "${output_dir}")
@@ -432,5 +445,80 @@ workflow RUN_RNASEQ_PROCESS_PF{
             pathweaverInputs(pathweaver_sets, pathweaver_dir, final_id, published)
         }
     PATHWEAVER_ASSEMBLE_SORTED(pathweaver_new_in.mix(pathweaver_done_in))
+
+    // Joint salmon quant of the Pf transcripts plus a sample's contigs, once all its sets are assembled.
+    // A skipped sample is quantified again when its tables are missing or one of its assemblies is rebuilt.
+    if( joint_quant.enabled ) {
+        def joint_dir = "${output_dir}/joint_quants"
+        file(joint_dir).mkdirs()
+        // skipped samples: (sample, sets with sorted reads, published assemblies, needs a joint quant)
+        joint_done = samples_ch.done
+            .map { final_id, _reads ->
+                def sets = pathweaver_sets.findAll { set ->
+                    ["${set}_R1.fastq.gz", "${set}_R2.fastq.gz"].every { name -> file("${sorted_fastqs_dir}/${final_id}/${name}").exists() }
+                }
+                def assemblies = sets.collect { set -> file("${pathweaver_dir}/${final_id}/${set}_output_aboveCutOff.fasta") }
+                def rebuilt = assemblies.any { f -> !f.exists() }
+                def complete = jointQuantTables(joint_dir, final_id).every { f -> f.exists() }
+                tuple(final_id, sets.size(), assemblies.findAll { f -> f.exists() }, rebuilt || !complete)
+            }
+        joint_done_todo = joint_done.filter { _sid, n_sets, _assemblies, todo -> todo && n_sets > 0 }
+
+        // number of assemblies each sample waits for
+        joint_expected = KMER_SET_SORT.out.fastqs
+            .map { sid, fastqs -> tuple(sid, pathweaverInputs(pathweaver_sets, pathweaver_dir, sid, fastqs instanceof List ? fastqs : [fastqs]).size()) }
+            .mix(joint_done_todo.map { sid, n_sets, _assemblies, _todo -> tuple(sid, n_sets) })
+            .filter { _sid, n_sets -> n_sets > 0 }
+
+        // the shared references, built only when some sample needs a joint quant
+        def hmm_sets = joint_quant.hmms.keySet().toList().sort()
+        RNASEQ_JOINT_QUANT_REFS(joint_expected.first().map { _first ->
+            tuple(rnaseq_host2_filter_genome_fasta_fnp,
+                  rnaseq_host2_filter_contigs_fnp,
+                  joint_quant.files.rnaseq_pf_transcripts_fnp ?: [],
+                  joint_quant.files.rnaseq_pf_genome_fnp,
+                  joint_quant.files.rnaseq_joint_quant_gene_sets_fnp,
+                  hmm_sets.collect { set -> joint_quant.hmms[set] },
+                  hmm_sets)
+        })
+
+        joint_contigs = PATHWEAVER_ASSEMBLE_SORTED.out.assemblies
+            .map { sid, _set, fasta -> tuple(sid, fasta) }
+            .mix(joint_done_todo.flatMap { sid, _n_sets, assemblies, _todo -> assemblies.collect { f -> tuple(sid, f) } })
+            .combine(joint_expected, by: 0)
+            .map { sid, fasta, n_sets -> tuple(groupKey(sid, n_sets), fasta) }
+            .groupTuple()
+            .map { key, fastas -> tuple(key.toString(), fastas.sort { f -> f.name }) }
+
+        // host-removed reads, the filtered quant and the k-mer sort counts of each sample
+        joint_reads = combined_kept
+            .join(FINAL_SALMON_QUANT.out.map { sid, quant_sf, _lib_format, _meta_info -> tuple(sid, quant_sf) }, failOnMismatch: true)
+            .join(KMER_SET_SORT.out.counts.map { sid, extraction, _multihit, _inverse_pairs -> tuple(sid, extraction) }, failOnMismatch: true)
+            .mix(joint_done_todo.map { sid, _n_sets, _assemblies, _todo ->
+                def outs = rnaseqPublishedOutputs(output_dir, sid)
+                tuple(sid, file("${human_removed_fastqs_dir}/${sid}_kept_R1.fastq.gz"), file("${human_removed_fastqs_dir}/${sid}_kept_R2.fastq.gz"),
+                      outs.filtered_quant, outs.kmer_sort_counts[0])
+            })
+
+        RNASEQ_JOINT_QUANT(joint_contigs
+            .join(joint_reads)
+            .combine(RNASEQ_JOINT_QUANT_REFS.out)
+            .map { sid, fastas, r1, r2, quant_sf, kmer_counts, gentrome, decoys, tx2gene, vsa_tx, gene_sets, hmm_db ->
+                tuple(sid, fastas, r1, r2, quant_sf, kmer_counts, gentrome, decoys, tx2gene, vsa_tx, gene_sets, hmm_db, joint_dir)
+            })
+
+        // run-wide tables, from this run's samples and the skipped samples' published tables
+        def joint_table_names = ['set_counts', 'pathweaver_group_counts', 'contig_counts', 'vsa_gene_counts']
+        RNASEQ_JOINT_QUANT.out
+            .flatMap { _sid, _quant_sf, _lib_format, _meta_info, set_counts, group_counts, contig_counts, gene_counts ->
+                [set_counts, group_counts, contig_counts, gene_counts]
+            }
+            .mix(joint_done.filter { _sid, _n_sets, _assemblies, todo -> !todo }
+                .flatMap { sid, _n_sets, _assemblies, _todo -> jointQuantTables(joint_dir, sid) })
+            .collectFile(keepHeader: true, sort: { f -> f.name }, storeDir: joint_dir) { f ->
+                def table = joint_table_names.find { name -> f.name.endsWith("_${name}.tsv") }
+                ["all_${table}.tsv", f]
+            }
+    }
 
 }

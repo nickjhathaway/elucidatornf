@@ -452,6 +452,15 @@ directory with `--rnaseq_ref_files_dir`:
 | `kmer_sort_table.tsv.gz` | `--rnaseq_kmer_sort_table_fnp` |
 | `single_cell_seurat.rds` | `--single_cell_seurat_r_object_fnp` |
 
+The joint quant of the PathWeaver contigs (`--rnaseq_joint_quant`, on by default) also uses:
+
+| Expected name | Individual flag | When absent |
+| --- | --- | --- |
+| `pf_genome.fasta[.gz]` (salmon decoys) | `--rnaseq_pf_genome_fnp` | required, or turn the joint quant off |
+| `pf_transcripts.fasta[.gz]` | `--rnaseq_pf_transcripts_fnp` | the host2 sequences not listed in the host2 contigs file |
+| `hmm_<set>.txt[.gz]` (HMMER3, one per PathWeaver set) | `--rnaseq_joint_quant_hmms '<set>:<file>,...'` | no domains for that set |
+| `vsa_gene_sets.tsv` (`gene<TAB>set`, with that header) | `--rnaseq_joint_quant_gene_sets_fnp` | [`assets/rnaseq_pf3d7_vsa_gene_sets.tsv`](assets/rnaseq_pf3d7_vsa_gene_sets.tsv) |
+
 Without the directory, every flag must be set. A `nonUniqueKmers_<table name>` file next to a
 k-mer table is used automatically. All reference files are checked before anything runs:
 they must exist with their indexes, every contig to remove must be in its genome, the Salmon
