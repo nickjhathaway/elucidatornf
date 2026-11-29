@@ -11,6 +11,7 @@ process MIPWRANGLER_POPULATION_CLUSTERING_BATCH {
     output:
     path "batches/${batch_name}.allInfo.tab.txt.gz", emit: all_info
     path "batches/${batch_name}.sampleClusters.tab.txt.gz", emit: sample_clusters
+    path "batches/${batch_name}.contamination.tsv.gz", emit: contamination, optional: true
     path "batches/${batch_name}.log.json", emit: log
 
     script:

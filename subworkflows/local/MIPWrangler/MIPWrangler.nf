@@ -118,6 +118,7 @@ Please correct the above issues and re-run.
     //
     def batch_files_ch = MIPWRANGLER_POPULATION_CLUSTERING_BATCH.out.all_info
         .mix(MIPWRANGLER_POPULATION_CLUSTERING_BATCH.out.sample_clusters)
+        .mix(MIPWRANGLER_POPULATION_CLUSTERING_BATCH.out.contamination)
         .collect()
     def stats_files_ch = MIPWRANGLER_PROCESS_SAMPLE.out.target_stats
         .mix(MIPWRANGLER_PROCESS_SAMPLE.out.sample_stats)

@@ -16,6 +16,9 @@ process MIPWRANGLER_MERGE_BATCHES {
     path "finalResults/sampleClusters.tab.txt.gz", emit: sample_clusters
     path "finalResults/targetStats.tsv.gz", emit: target_stats
     path "finalResults/sampleStats.tsv.gz", emit: sample_stats
+    path "finalResults/overlapStatusReport.tsv", emit: overlap_status_report
+    // what contamination correction removed, only when it's on
+    path "finalResults/contamination{Report.tsv.gz,SampleSummary.tsv,TargetSummary.tsv}", emit: contamination, optional: true
     path "finalResults/mergeLog.json", emit: log
 
     script:

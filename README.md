@@ -355,6 +355,8 @@ Analyses molecular inversion probe (MIP) captures with MIPWrangler's slim pipeli
    - `allInfo.tab.txt.gz`, the final haplotypes;
    - `sampleClusters.tab.txt.gz`, each sample's clusters before population filtering;
    - `targetStats.tsv.gz` and `sampleStats.tsv.gz`, read counts at each step for each sample and target.
+   - `overlapStatusReport.tsv`, each mip's read pairs by stitch status against its allowed statuses;
+   - with contamination correction on, `contaminationReport.tsv.gz` (UMIs and reads shared with other samples and removed, for each sample and target), `contaminationSampleSummary.tsv` and `contaminationTargetSummary.tsv`.
 
 Sample names are the text before the first `_` of the fastq names, which need `_R1_`/`_R2_`, e.g. `<sample>_S1_R1_001.fastq.gz`. Several pairs for a sample (lanes) are analysed together.
 
