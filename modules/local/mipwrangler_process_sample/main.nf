@@ -5,6 +5,7 @@ process MIPWRANGLER_PROCESS_SAMPLE {
     input:
     tuple val(sample_name), path(fastqs, stageAs: "fastqs/*")
     path mip_arms_fnps, stageAs: "mipArms/*"
+    val split_read_length // the length the R1/R2 halves of mips that can't be stitched are cut to, the same for every sample
 
     output:
     // the barcode corrected reads, or with no contamination correction the sample's clusters (--clusterSamples)
@@ -36,6 +37,7 @@ process MIPWRANGLER_PROCESS_SAMPLE {
         --allowableErrors ${params.mipwrangler_allowable_errors} \\
         --wiggleRoom ${params.mipwrangler_wiggle_room} \\
         --minCaptureLength ${params.mipwrangler_min_capture_length} \\
+        --splitReadLength ${split_read_length} \\
         ${cluster_arg} ${params.mipwrangler_process_sample_args} ${extra_args}
     """
 }
