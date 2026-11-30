@@ -360,11 +360,12 @@ Analyses molecular inversion probe (MIP) captures with MIPWrangler's slim pipeli
 
 Sample names are the text before the first `_` of the fastq names, which need `_R1_`/`_R2_`, e.g. `<sample>_S1_R1_001.fastq.gz`. Several pairs for a sample (lanes) are analysed together.
 
-The arms file needs these columns: `mip_id`, `mip_family`, `extension_arm`, `ligation_arm`, `extension_barcode_length`, `ligation_barcode_length`, `gene_name` and `mipset`. An optional `pairOverlapStatusesAllowed` column takes comma separated statuses (`r1endsinr2`, `r1beginsinr2`, `perfectoverlap`); these replace the default of `r1endsinr2`.
+The arms file needs these columns: `mip_id`, `mip_family`, `extension_arm`, `ligation_arm`, `extension_barcode_length`, `ligation_barcode_length`, `gene_name` and `mipset`. An optional `pairOverlapStatusesAllowed` column takes comma separated statuses (`r1endsinr2`, `r1beginsinr2`, `perfectoverlap`); these replace the default of `r1endsinr2`. Mips set to `NoOverlap` are analysed as R1/R2 halves; optional `split_r1_length`/`split_r2_length` columns fix the read bases (barcode and arm included) each half is cut to.
 
 **Key options** (see [`conf/params/mipwrangler.config`](conf/params/mipwrangler.config)):
 `--mipwrangler_allowable_errors`, `--mipwrangler_wiggle_room`, `--mipwrangler_min_capture_length`,
-`--mipwrangler_split_read_length` (for mips that can't be stitched, the length their R1/R2 halves are cut to; measured from the reads by default),
+`--mipwrangler_split_read_length` (for mips that can't be stitched, the longest their R1/R2 halves are cut to; measured from the reads by default),
+`--mipwrangler_auto_split_cuts` (on by default: each half is cut where at least 75% of its reads pass quality, one cut per half for all samples, from `mipSplitCutLengths`; written to `splitCuts/`), `--mipwrangler_split_cut_args`,
 `--mipwrangler_families_per_batch`, `--mipwrangler_no_contam_correction`, `--mipwrangler_process_sample_args`,
 `--mipwrangler_clustering_args`, `--mipwrangler_pop_clustering_args`, `--mipwrangler_pmo_panel_name`,
 `--meta_fnp` (added to the PMO's specimens, sample column `--mipwrangler_meta_sample_col`),

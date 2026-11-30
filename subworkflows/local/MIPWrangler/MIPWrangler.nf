@@ -2,6 +2,7 @@
 
 nextflow.enable.dsl = 2
 
+include { MIPWRANGLER_SPLIT_CUT_LENGTHS } from '../../../modules/local/mipwrangler_split_cut_lengths/main.nf'
 include { MIPWRANGLER_PROCESS_SAMPLE } from '../../../modules/local/mipwrangler_process_sample/main.nf'
 include { MIPWRANGLER_POPULATION_CLUSTERING_BATCH } from '../../../modules/local/mipwrangler_population_clustering_batch/main.nf'
 include { MIPWRANGLER_MERGE_BATCHES } from '../../../modules/local/mipwrangler_merge_batches/main.nf'
@@ -21,6 +22,24 @@ def mipFamilies(arms_fnps) {
         }
         lines.drop(1).collect { line -> line.split(/\t/)[fam_col].trim() }.findAll { fam -> fam }
     }.unique().sort()
+}
+
+/**
+ * the mips of one or several arms files analysed as R1/R2 halves (NoOverlap is their only pairOverlapStatusesAllowed)
+ */
+def splitMips(arms_fnps) {
+    return arms_fnps.collectMany { arms_fnp ->
+        def lines = file(arms_fnp).readLines().findAll { line -> line.trim() }
+        def header = lines[0].split(/\t/) as List
+        def id_col = header.indexOf('mip_id')
+        def status_col = header.indexOf('pairOverlapStatusesAllowed')
+        if (status_col < 0) {
+            return []
+        }
+        lines.drop(1).collect { line -> line.split(/\t/, -1) as List }
+            .findAll { cells -> cells.size() > status_col && cells[status_col].trim().equalsIgnoreCase('nooverlap') }
+            .collect { cells -> cells[id_col].trim() }
+    }
 }
 
 /**
@@ -125,7 +144,12 @@ The read length decides which mips can be stitched and how the halves of the one
         // less the 1 base mipProcessSample trims off each read end, as mipSetup does
         split_read_length = read_lengths[0] > 1 ? read_lengths[0] - 1 : read_lengths[0]
     }
-    log.info "MIPWrangler: mips that can't be stitched are analysed as R1/R2 halves cut to ${split_read_length} bases"
+    def split_mips = splitMips(mip_arms_fnps)
+    def auto_split_cuts = params.mipwrangler_auto_split_cuts.toString().toBoolean() && !split_mips.isEmpty()
+    if (!split_mips.isEmpty()) {
+        log.info "MIPWrangler: ${split_mips.size()} mips can't be stitched and are analysed as R1/R2 halves, " +
+            (auto_split_cuts ? "each cut where enough of its reads pass quality (at most ${split_read_length} bases)" : "cut to ${split_read_length} bases")
+    }
 
     OutputDir.clear(output_dir, null, params.trace_timestamp, [workflow.launchDir, workflow.workDir])
     output_dir.mkdirs()
@@ -135,11 +159,18 @@ The read length decides which mips can be stitched and how the halves of the one
     //
     // 1) one task per sample, all of a sample's fastqs (several lanes are fine) go together
     //
-    def samples_ch = channel.fromPath("${input_fastq_dir}/*.fastq.gz")
+    //    the R1/R2 halves of mips that can't be stitched are first given one cut each from all samples' reads
+    def fastqs_ch = channel.fromPath("${input_fastq_dir}/*.fastq.gz")
         .filter { fq -> !file(fq).isEmpty() }
+    def split_cuts_ch = channel.value(file(params.empty_file_fnp))
+    if (auto_split_cuts) {
+        MIPWRANGLER_SPLIT_CUT_LENGTHS(fastqs_ch.collect(), mip_arms_fnps, split_read_length, "${output_dir}/splitCuts")
+        split_cuts_ch = MIPWRANGLER_SPLIT_CUT_LENGTHS.out.cuts.first()
+    }
+    def samples_ch = fastqs_ch
         .map { fq -> tuple(mipSampleName(fq), fq) }
         .groupTuple(sort: true)
-    MIPWRANGLER_PROCESS_SAMPLE(samples_ch, mip_arms_fnps, split_read_length)
+    MIPWRANGLER_PROCESS_SAMPLE(samples_ch, mip_arms_fnps, split_read_length, split_cuts_ch)
 
     //
     // 2) population clustering in batches of mip families, each batch sees every sample's barcode corrected reads
