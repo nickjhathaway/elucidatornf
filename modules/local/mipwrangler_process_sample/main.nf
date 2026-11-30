@@ -25,7 +25,7 @@ process MIPWRANGLER_PROCESS_SAMPLE {
     if (params.mipwrangler_no_contam_correction) {
         cluster_arg = '--clusterSamples'
         if (params.mipwrangler_clustering_args) {
-            cluster_arg += " --clusteringArgs '${params.mipwrangler_clustering_args}'"
+            cluster_arg += " --clusteringArgs='${params.mipwrangler_clustering_args}'"
         }
     }
     """

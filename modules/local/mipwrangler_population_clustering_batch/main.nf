@@ -20,8 +20,8 @@ process MIPWRANGLER_POPULATION_CLUSTERING_BATCH {
     // contamination correction, per sample clustering (unless mipProcessSample did it) and population clustering for a batch of mip families
     def extra_args = task.ext.args ?: ''
     def contam_arg = params.mipwrangler_no_contam_correction ? '--noContamCorrection' : ''
-    def clustering_arg = params.mipwrangler_clustering_args ? "--clusteringArgs '${params.mipwrangler_clustering_args}'" : ''
-    def pop_clustering_arg = params.mipwrangler_pop_clustering_args ? "--popClusteringArgs '${params.mipwrangler_pop_clustering_args}'" : ''
+    def clustering_arg = params.mipwrangler_clustering_args ? "--clusteringArgs='${params.mipwrangler_clustering_args}'" : ''
+    def pop_clustering_arg = params.mipwrangler_pop_clustering_args ? "--popClusteringArgs='${params.mipwrangler_pop_clustering_args}'" : ''
     """
     printf '%s\\n' ${families.join(' ')} > ${batch_name}_families.txt
     meta_arg=""
