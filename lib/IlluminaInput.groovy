@@ -51,12 +51,21 @@ class IlluminaInput {
 * second mate is left out
 */
   static Set<String> sampleNames(Path inputDir, boolean recursive, boolean strip, Set<String> keyInputs) {
-    def names = new TreeSet<String>()
+    return new TreeSet<String>(samplePairs(inputDir, recursive, strip, keyInputs).keySet())
+  }
+
+/**
+* The fastq pairs in the input directory by sample name, a first mate without its second mate is left out
+*
+* @return sample name -> [first mate, second mate]
+*/
+  static Map<String, List<Path>> samplePairs(Path inputDir, boolean recursive, boolean strip, Set<String> keyInputs) {
+    def pairs = new TreeMap<String, List<Path>>()
     eachFirstMate(inputDir, recursive) { Path p, String pairPrefix ->
-      def mateName = p.fileName.toString().replaceFirst(/1((_001)?\.fastq(\.gz)?)$/, '2$1')
-      if( Files.exists(p.resolveSibling(mateName)) ) names << sampleName(pairPrefix, p, strip, keyInputs)
+      def mate = p.resolveSibling(p.fileName.toString().replaceFirst(/1((_001)?\.fastq(\.gz)?)$/, '2$1'))
+      if( Files.exists(mate) ) pairs[sampleName(pairPrefix, p, strip, keyInputs)] = [p, mate]
     }
-    return names
+    return pairs
   }
 
 /**

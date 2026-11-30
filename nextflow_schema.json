@@ -482,7 +482,20 @@
         },
         "illumina_clustering_paired_end_length": {
             "type": "integer",
-            "description": "the length of the paired in for the files"
+            "description": "the read length of the fastq pairs, by default it's guessed from the input (the longest read in the first 1000 of each mate), samples with an outlier read length are excluded and a mix of read lengths is an error, see meta/readLengths.tsv and readLengthWarnings.txt in --outdir"
+        },
+        "illumina_read_length_outlier_frac": {
+            "type": "number",
+            "default": 0.1,
+            "minimum": 0,
+            "maximum": 1,
+            "description": "when guessing the read length, a read length shared by no more than this fraction of the samples is an outlier and its samples are excluded, more than one read length that isn't an outlier is an error (the overlap statuses can differ between them, run each as its own project)"
+        },
+        "illumina_read_length_tolerance": {
+            "type": "integer",
+            "default": 5,
+            "minimum": 0,
+            "description": "when guessing the read length, lengths within this many bases of each other are the same read length, e.g. 2x150 and 2x151, analyzed as the shorter"
         },
         "illumina_clustering_error_profile": {
             "type": "string",

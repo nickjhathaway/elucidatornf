@@ -98,7 +98,7 @@ nextflow run elucidatornf/illumina_clustering.nf \
 ### Illumina amplicon clustering — `illumina_clustering.nf`
 
 **Required:** `--input_fastq_dir`, `--primers_fnp`, `--genome_dir` and `--gff_dir` (or
-`--download_plasmodium_genomes`), `--outdir`, `--illumina_clustering_paired_end_length`.
+`--download_plasmodium_genomes`), `--outdir`.
 
 Only the top level of `--input_fastq_dir` is searched for the paired fastqs unless
 `--illumina_input_recursive true` is given (also applies to `illumina_read_qc.nf`). Samples are named
@@ -109,8 +109,7 @@ same file name in two subdirectories, or several lanes of a sample) is an error.
 `--illumina_single_end` takes one fastq per sample instead of pairs, e.g. SRA runs whose pairs were merged
 before upload (they come down as one `<run>.fastq.gz` even when the SRA says PAIRED). Samples are named by
 the file name minus `.fastq(.gz)` (and the Illumina suffix, as above), the reads are extracted with
-`SeekDeep extractor` instead of `extractorPairedEnd`, `--illumina_clustering_paired_end_length` isn't
-needed, and there's no `allProcessPairsCounts`/`allPrimerDimerCounts` report. `--illumina_clustering_read_qc`
+`SeekDeep extractor` instead of `extractorPairedEnd`, the read length isn't used, and there's no `allProcessPairsCounts`/`allPrimerDimerCounts` report. `--illumina_clustering_read_qc`
 and `illumina_read_qc.nf` don't support it.
 
 **Key options** (see [`conf/params/illumina.config`](conf/params/illumina.config) /
@@ -131,6 +130,27 @@ nextflow run elucidatornf/illumina_clustering.nf \
       --outdir analysis_illumina \
       -profile <docker/singularity/apptainer/.../institute>
 ```
+
+#### Read length
+
+`--illumina_clustering_paired_end_length` is optional. Without it the read length is guessed from the
+fastqs: a sample's length is the longest read in the first 1000 reads of each mate (the shorter of the
+two mates). Lengths within `--illumina_read_length_tolerance` bases (default 5) count as the same, so
+2x150 and 2x151 are one length, analyzed as the shorter (reads are never trimmed). A length shared by no
+more than `--illumina_read_length_outlier_frac` of the samples (default 0.1) is an outlier:
+
+- outlier samples are excluded, e.g. one 2x130 sample in a 2x150 run
+- more than one length that isn't an outlier, e.g. a run mixing 2x150 and 2x200, stops the run before
+  anything is done. A target can have a different overlap status at each read length (stitched at 2x200,
+  separate R1/R2 at 2x150), so analyze each length as its own project.
+  `meta/readLengthSamples_2x<length>.txt` lists the samples of each length for
+  `--amplicon_samples_keep_file`
+
+`meta/readLengths.tsv` has each sample's lengths and whether it was used or excluded, and
+`readLengthWarnings.txt` at the top of `--outdir` explains any exclusion or mix of lengths. Giving
+`--illumina_clustering_paired_end_length` skips the guess and uses every sample. If the reads were
+adapter trimmed and every amplicon is shorter than the reads, the longest read is the longest amplicon
+rather than the read length, so give the length.
 
 #### Filtering extracted reads against reference sequences
 
@@ -174,8 +194,8 @@ that weren't expected came from. It only reports. Run it on its own with `illumi
 `--illumina_clustering_read_qc` (off by default) to `illumina_clustering.nf`.
 
 **Required:** `--input_fastq_dir`, `--primers_fnp`, `--genome_dir`, `--outdir`,
-`--illumina_read_qc_primary_genome`. `illumina_read_qc.nf` also needs `--gff_dir` and
-`--illumina_clustering_paired_end_length` to generate the target info, unless
+`--illumina_read_qc_primary_genome`. `illumina_read_qc.nf` also needs `--gff_dir` to generate the
+target info (the read length is guessed as above, outliers are still QCed), unless
 `--illumina_read_qc_target_info_dir` points at the output of an earlier `genTargetInfoFromGenomes`
 (for example `primerInfo/genome_extraction` from a clustering run).
 
