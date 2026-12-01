@@ -365,7 +365,7 @@ The arms file needs these columns: `mip_id`, `mip_family`, `extension_arm`, `lig
 **Key options** (see [`conf/params/mipwrangler.config`](conf/params/mipwrangler.config)):
 `--mipwrangler_allowable_errors`, `--mipwrangler_wiggle_room`, `--mipwrangler_min_capture_length`,
 `--mipwrangler_split_read_length` (for mips that can't be stitched, the longest their R1/R2 halves are cut to; measured from the reads by default),
-`--mipwrangler_auto_split_cuts` (on by default: each half is cut where at least 75% of its reads pass quality, one cut per half for all samples, from `mipSplitCutLengths`; written to `splitCuts/`), `--mipwrangler_split_cut_args`,
+`--mipwrangler_auto_split_cuts` (on by default: each half is cut where at least 75% of its reads pass quality and before any homopolymer of 15+ bases most of its reads show, one cut per half for all samples, from `mipSplitCutLengths`; written to `splitCuts/`), `--mipwrangler_split_cut_args`,
 `--mipwrangler_families_per_batch`, `--mipwrangler_no_contam_correction`, `--mipwrangler_process_sample_args`,
 `--mipwrangler_clustering_args`, `--mipwrangler_pop_clustering_args`, `--mipwrangler_pmo_panel_name`,
 `--meta_fnp` (added to the PMO's specimens, sample column `--mipwrangler_meta_sample_col`),
