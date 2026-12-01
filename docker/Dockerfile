@@ -17,7 +17,7 @@ RUN apt-get update && apt-get -yq dist-upgrade && \
       autotools-dev autoconf libtool automake build-essential curl wget file tree \
       git git-lfs locales libssl-dev libcurl4-gnutls-dev ca-certificates \
       xz-utils zlib1g-dev libbz2-dev liblzma5 liblzma-dev openssh-client \
-      gcc-10 g++-10 ccache libxml2-dev libfontconfig1-dev libcairo2-dev \
+      ccache libxml2-dev libfontconfig1-dev libcairo2-dev \
       python3-dev python3-pip python3-yaml \
       python3-nbclient python3-nbconvert python3-ipykernel \
       python3-jupyter-client python3-jupyter-core \
@@ -122,7 +122,7 @@ RUN wget -q https://github.com/quarto-dev/quarto-cli/releases/download/v1.8.25/q
 
 # elucidator — shallow clone, clean build artifacts
 RUN mkdir ~/.ssh/ && ssh-keyscan github.com >> ~/.ssh/known_hosts
-RUN git clone --depth 1 -b develop https://github.com/nickjhathaway/elucidator.git /opt/elucidator
+RUN git clone --recurse-submodules --shallow-submodules --depth 1 -b develop https://github.com/nickjhathaway/elucidator.git /opt/elucidator
 WORKDIR /opt/elucidator
 RUN ./setup.py --libs adapterremoval:v2.3.2 --numCores ${CPU_COUNT} --overWrite --symlinkBin && \
     ./setup.py --libs bamtools:develop --symlinkBin && \

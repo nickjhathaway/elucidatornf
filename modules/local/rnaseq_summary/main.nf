@@ -108,6 +108,10 @@ process RNASEQ_RESULTS_README {
         -e "s|@SINGLE_CELL@|${refs.single_cell}|" \\
         -e "s|@NON_UNIQUE_KMER_TABLES@|${refs.non_unique_kmer_tables}|" \\
         -e "s|@REF_FILES_DIR@|${refs.ref_files_dir}|" \\
+        -e "s|@JOINT_PF_GENOME@|${refs.joint_pf_genome}|" \\
+        -e "s|@JOINT_PF_TRANSCRIPTS@|${refs.joint_pf_transcripts}|" \\
+        -e "s|@JOINT_GENE_SETS@|${refs.joint_gene_sets}|" \\
+        -e "s|@JOINT_HMMS@|${refs.joint_hmms}|" \\
         ${readme_template} > README.md
 
     if grep -q '@[A-Z_]*@' README.md; then

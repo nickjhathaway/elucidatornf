@@ -482,7 +482,20 @@
         },
         "illumina_clustering_paired_end_length": {
             "type": "integer",
-            "description": "the length of the paired in for the files"
+            "description": "the read length of the fastq pairs, by default it's guessed from the input (the longest read in the first 1000 of each mate), samples with an outlier read length are excluded and a mix of read lengths is an error, see meta/readLengths.tsv and readLengthWarnings.txt in --outdir"
+        },
+        "illumina_read_length_outlier_frac": {
+            "type": "number",
+            "default": 0.1,
+            "minimum": 0,
+            "maximum": 1,
+            "description": "when guessing the read length, a read length shared by no more than this fraction of the samples is an outlier and its samples are excluded, more than one read length that isn't an outlier is an error (the overlap statuses can differ between them, run each as its own project)"
+        },
+        "illumina_read_length_tolerance": {
+            "type": "integer",
+            "default": 5,
+            "minimum": 0,
+            "description": "when guessing the read length, lengths within this many bases of each other are the same read length, e.g. 2x150 and 2x151, analyzed as the shorter"
         },
         "illumina_clustering_error_profile": {
             "type": "string",
@@ -725,6 +738,27 @@
             "type": "string",
             "default": "--headlessTailessLenCutOff 200 --trimAllShortTips --autoDetermineKCuts --autoDetermineKCutsOnNodeCount",
             "description": "arguments for PathWeaver SeqsExtractPathways; the inputs, --revCompMate, output, threads and sample name are set by the pipeline"
+        },
+        "rnaseq_joint_quant": {
+            "type": "boolean",
+            "default": true,
+            "description": "salmon on the host-removed reads with the Pf transcripts plus each sample's PathWeaver contigs (joint_quants/), so contig counts share units with the transcript quants; needs PathWeaver sets"
+        },
+        "rnaseq_pf_genome_fnp": {
+            "type": "string",
+            "description": "Pf genome FASTA used as salmon decoys by the joint quant; default pf_genome.fasta[.gz] in --rnaseq_ref_files_dir"
+        },
+        "rnaseq_pf_transcripts_fnp": {
+            "type": "string",
+            "description": "Pf transcript FASTA for the joint quant; default pf_transcripts.fasta[.gz] in --rnaseq_ref_files_dir, else the host2 sequences not listed in the host2 contigs file"
+        },
+        "rnaseq_joint_quant_gene_sets_fnp": {
+            "type": "string",
+            "description": "gene<TAB>set table of the 3D7 genes of each PathWeaver set; default vsa_gene_sets.tsv in --rnaseq_ref_files_dir, else assets/rnaseq_pf3d7_vsa_gene_sets.tsv"
+        },
+        "rnaseq_joint_quant_hmms": {
+            "type": "string",
+            "description": "'<set>:<HMMER3 file>,...' domain models searched on the contigs; default hmm_<set>.txt[.gz] in --rnaseq_ref_files_dir"
         },
         "wgs_host1_filter_genome_fasta_fnp": {
             "type": "string",

@@ -56,7 +56,6 @@ workflow ILLUMINA_AMPLICON_CLUSTERING {
         genome_dir      : '--genome_dir',
         gff_dir         : '--gff_dir',
         output_dir      : '--outdir',
-        illumina_clustering_paired_end_length: "--illumina_clustering_paired_end_length"
     ]
 
     // Map from internal var -> actual value passed to subworkflow
@@ -163,6 +162,29 @@ workflow ILLUMINA_AMPLICON_CLUSTERING {
     }
     errors += meta_problems
 
+    // without --illumina_clustering_paired_end_length the read length is guessed from the fastqs, outlier samples are
+    // excluded and a mix of read lengths stops the run (see lib/IlluminaReadLength.groovy)
+    def read_lengths = [:]
+    def read_length_choice = null
+    if (!single_end && !paired_end_length && input_fastq_dir.isDirectory()) {
+        def pairs = IlluminaInput.samplePairs(input_fastq_dir, input_recursive, strip_suffix, full_sample_key.keySet())
+            .findAll { name, _fastqs -> SampleSelection.selectsInput(samples_keep, full_sample_key, name) }
+        read_lengths = IlluminaReadLength.measure(pairs)
+        read_length_choice = IlluminaReadLength.choose(read_lengths,
+            params.illumina_read_length_outlier_frac.toString().toDouble(),
+            params.illumina_read_length_tolerance.toString().toInteger())
+        if (read_length_choice.error) {
+            // the output isn't reset yet, the per length sample lists are written so the run can be split up
+            def hint = ""
+            if (read_length_choice.groups.size() > 1) {
+                IlluminaReadLength.write(read_lengths, read_length_choice, output_dir)
+                hint = ", e.g. with --amplicon_samples_keep_file set to each of the readLengthSamples_*.txt files in ${output_dir}/meta (sample lengths in readLengths.tsv)"
+            }
+            errors << "${read_length_choice.error}${hint}"
+        }
+    }
+    def excluded_samples = read_length_choice != null ? (read_length_choice.excluded as Set) : ([] as Set)
+
     if (params.illumina_clustering_read_qc) {
         if (single_end) {
             errors << "--illumina_clustering_read_qc doesn't handle --illumina_single_end input, the read QC needs fastq pairs"
@@ -197,6 +219,12 @@ Please correct the above issues and re-run.
     OutputDir.clear(results_dir_obj, PlasmodiumGenomes.enabled(params) ? PlasmodiumGenomes.rootDir(params) : null, params.trace_timestamp, [workflow.launchDir, workflow.workDir])
     results_dir_obj.mkdirs()
 
+    if (read_length_choice != null) {
+        IlluminaReadLength.write(read_lengths, read_length_choice, results_dir_obj)
+        log.info "guessed the paired end read length from the input: 2x${read_length_choice.length}, per sample lengths in ${output_dir}/meta/readLengths.tsv"
+        read_length_choice.warnings.each { warning -> log.warn warning }
+    }
+    def analysis_read_length = read_length_choice != null ? read_length_choice.length : paired_end_length
 
 
     def primer_info_dir = file("${output_dir}/primerInfo")
@@ -231,7 +259,7 @@ Please correct the above issues and re-run.
 
     // single end reads cover the whole amplicon, so the read length is set long enough that every target is
     // treated as overlapping, which keeps whole target refSeqs rather than the <target>-R1/-R2 ones of NoOverLap targets
-    def target_info_read_length = single_end ? IlluminaInput.singleEndReadLength : paired_end_length
+    def target_info_read_length = single_end ? IlluminaInput.singleEndReadLength : analysis_read_length
     GEN_TARGET_INFO_FROM_GENOMES_ILLUMINA(primers_fnp_ch, primer_info_dir.toString(), genome_dir, gff_dir, target_info_read_length, barcode_size, primers_errors_allowed, params.max_cpus)
 
     //@todo, concatenate lanes if multiple present
@@ -242,7 +270,7 @@ Please correct the above issues and re-run.
         channel.fromFilePairs(IlluminaInput.pairGlobs(input_fastq_dir, input_recursive))
             .map { pair_prefix, reads -> tuple(IlluminaInput.sampleName(pair_prefix, reads[0], strip_suffix, full_sample_key.keySet()), reads, pair_prefix) }
     fastq_input_ch = named_fastqs_ch
-        .filter { sample_id, _reads, _pair_prefix -> SampleSelection.selectsInput(samples_keep, full_sample_key, sample_id) }
+        .filter { sample_id, _reads, _pair_prefix -> SampleSelection.selectsInput(samples_keep, full_sample_key, sample_id) && !excluded_samples.contains(sample_id) }
         .map { sample_id, reads, _pair_prefix -> tuple(sample_id, reads) }
     if (samples_keep != null) {
         named_fastqs_ch.toList().subscribe { pairs ->
@@ -264,7 +292,7 @@ Please correct the above issues and re-run.
     AMPLICON_CLUSTER_AUTO_SEEKDEEP_FLAG_GENERATOR(input_fastq_dir, flag_generator_inputs_ch, all_mids_id_fnp ? file(all_mids_id_fnp) : primers_fnp_ch, single_end ? "illumina-singleend" : "illumina", params.max_cpus, extraction_reports_dir.toString(), "")
     if (!sample_key.isEmpty()) {
         fastq_input_ch.map { sample_id, _reads -> sample_id }.collect().subscribe { names ->
-            def unmatched = sample_key.keySet().findAll { input -> !names.contains(input) }.sort()
+            def unmatched = sample_key.keySet().findAll { input -> !names.contains(input) && !excluded_samples.contains(input) }.sort()
             if (unmatched) {
                 log.warn "sample key inputs that don't match any input fastq and won't be used: ${unmatched.join(", ")}"
             }

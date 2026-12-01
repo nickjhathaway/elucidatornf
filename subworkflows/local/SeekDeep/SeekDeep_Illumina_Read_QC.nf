@@ -51,9 +51,6 @@ workflow ILLUMINA_READ_QC {
         if (!gff_dir_raw || !file(gff_dir_raw).isDirectory()) {
             errors << "--gff_dir has to be a directory unless --illumina_read_qc_target_info_dir is given: '${gff_dir_raw}'"
         }
-        if (!paired_end_length) {
-            errors << "--illumina_clustering_paired_end_length must be supplied unless --illumina_read_qc_target_info_dir is given"
-        }
     }
 
     def custom_ref_seqs_dir = params.illumina_clustering_ref_seqs_dir ? file(params.illumina_clustering_ref_seqs_dir) : null
@@ -69,6 +66,24 @@ workflow ILLUMINA_READ_QC {
     errors += IlluminaInput.validate(input_fastq_dir, input_recursive, strip_suffix, sample_key.keySet(),
         { name -> SampleSelection.selectsInput(samples_keep, sample_key, name) })
     errors += ReadQc.validate(params, genome_dir, SampleSelection.filterKey(samples_keep, sample_key))
+
+    // without --illumina_clustering_paired_end_length the target info gets the read length guessed the same way as
+    // illumina_clustering.nf, but every sample is still QCed
+    def target_info_read_length = paired_end_length
+    if (target_info_dir == null && !paired_end_length && input_fastq_dir.isDirectory()) {
+        def pairs = IlluminaInput.samplePairs(input_fastq_dir, input_recursive, strip_suffix, sample_key.keySet())
+            .findAll { name, _fastqs -> SampleSelection.selectsInput(samples_keep, sample_key, name) }
+        def choice = IlluminaReadLength.choose(IlluminaReadLength.measure(pairs),
+            params.illumina_read_length_outlier_frac.toString().toDouble(),
+            params.illumina_read_length_tolerance.toString().toInteger())
+        target_info_read_length = choice.length
+        if (choice.error) {
+            errors << choice.error
+        } else {
+            log.info "guessed the paired end read length from the input: 2x${choice.length}"
+            choice.warnings.each { warning -> log.warn "${warning} (the read QC still includes every sample)" }
+        }
+    }
 
     if (!errors.isEmpty()) {
         def joined = errors.collect { it -> "  - ${it}" }.join("\n")
@@ -90,7 +105,7 @@ Please correct the above issues and re-run.
         locations_by_genome_ch = channel.value(file("${target_info_dir}/locationsByGenome"))
     } else {
         // the output directory as a string, as a file its modified time ends up in the hash and publishing changes that
-        GEN_TARGET_INFO_FROM_GENOMES_ILLUMINA(primers_fnp, "${output_dir}/primerInfo", genome_dir, file(gff_dir_raw), paired_end_length, 0, primers_errors_allowed, params.max_cpus)
+        GEN_TARGET_INFO_FROM_GENOMES_ILLUMINA(primers_fnp, "${output_dir}/primerInfo", genome_dir, file(gff_dir_raw), target_info_read_length, 0, primers_errors_allowed, params.max_cpus)
         for_seek_deep_info_ch = GEN_TARGET_INFO_FROM_GENOMES_ILLUMINA.out.for_seek_deep_info
         locations_by_genome_ch = GEN_TARGET_INFO_FROM_GENOMES_ILLUMINA.out.locations_by_genome
     }
