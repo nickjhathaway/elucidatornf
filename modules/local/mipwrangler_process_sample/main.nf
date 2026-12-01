@@ -23,6 +23,13 @@ process MIPWRANGLER_PROCESS_SAMPLE {
     def fastq_list = fastqs.collect { fq -> fq.toString() }.join(',')
     def split_cuts_arg = "EMPTY_FILE.txt" == "${split_cut_lengths}" ? '' : "--splitCutLengths ${split_cut_lengths}"
     // contamination correction is the only step that needs every sample, without it each sample is clustered here
+    // keep the reads held within the memory this task was given, unless the arguments set it
+    def held_arg = ''
+    def all_args = "${params.mipwrangler_process_sample_args} ${extra_args}"
+    def held_fraction = params.mipwrangler_held_memory_fraction as double
+    if (task.memory && held_fraction > 0 && !all_args.contains('--maxHeldMemoryGb')) {
+        held_arg = "--maxHeldMemoryGb ${String.format('%.3f', Math.max(0.001d, task.memory.toMega() / 1024.0d * held_fraction))}"
+    }
     def cluster_arg = ''
     if (params.mipwrangler_no_contam_correction.toString().toBoolean()) {
         cluster_arg = '--clusterSamples'
@@ -40,6 +47,6 @@ process MIPWRANGLER_PROCESS_SAMPLE {
         --wiggleRoom ${params.mipwrangler_wiggle_room} \\
         --minCaptureLength ${params.mipwrangler_min_capture_length} \\
         --splitReadLength ${split_read_length} ${split_cuts_arg} \\
-        ${cluster_arg} ${params.mipwrangler_process_sample_args} ${extra_args}
+        ${held_arg} ${cluster_arg} ${params.mipwrangler_process_sample_args} ${extra_args}
     """
 }
