@@ -363,6 +363,49 @@ nextflow run elucidatornf/nanopore_clustering.nf \
       -profile <docker/singularity/apptainer/.../institute>
 ```
 
+### MIP analysis — `mipwrangler.nf`
+
+**Required:** `--input_fastq_dir`, `--mipwrangler_mip_arms_fnp` (several tables can be separated by commas for combined panels; each table's `mipset` becomes a reaction in the PMO), `--outdir`.
+
+Analyses molecular inversion probe (MIP) captures with MIPWrangler's slim pipeline:
+1. `mipProcessSample` runs once per sample. It extracts, stitches, quality filters and barcode (UMI) corrects that sample's reads in memory. With `--mipwrangler_no_contam_correction` it also clusters the sample.
+2. `mipPopulationClusteringBatch` runs once per batch of `--mipwrangler_families_per_batch` mip families, in memory. It removes barcodes shared with other samples at low coverage, clusters each sample (unless step 1 did), and clusters the population.
+3. `mipMergeBatches` writes `finalResults/`:
+   - `PMO.json.gz`, with reads and UMIs for each haplotype and read counts at each stage for each sample and mip family;
+   - `allInfo.tab.txt.gz`, the final haplotypes;
+   - `sampleClusters.tab.txt.gz`, each sample's clusters before population filtering;
+   - `targetStats.tsv.gz` and `sampleStats.tsv.gz`, read counts at each step for each sample and target.
+   - `overlapStatusReport.tsv`, each mip's read pairs by stitch status against its allowed statuses;
+   - with contamination correction on, `contaminationReport.tsv.gz` (UMIs and reads shared with other samples and removed, for each sample and target), `contaminationSampleSummary.tsv` and `contaminationTargetSummary.tsv`.
+
+Sample names are the text before the first `_` of the fastq names, which need `_R1_`/`_R2_`, e.g. `<sample>_S1_R1_001.fastq.gz`. Several pairs for a sample (lanes) are analysed together.
+
+The arms file needs these columns: `mip_id`, `mip_family`, `extension_arm`, `ligation_arm`, `extension_barcode_length`, `ligation_barcode_length`, `gene_name` and `mipset`. An optional `pairOverlapStatusesAllowed` column takes comma separated statuses (`r1endsinr2`, `r1beginsinr2`, `perfectoverlap`); these replace the default of `r1endsinr2`. Mips set to `NoOverlap` are analysed as R1/R2 halves; optional `split_r1_length`/`split_r2_length` columns fix the read bases (barcode and arm included) each half is cut to.
+
+**Key options** (see [`conf/params/mipwrangler.config`](conf/params/mipwrangler.config)):
+`--mipwrangler_allowable_errors`, `--mipwrangler_wiggle_room`, `--mipwrangler_min_capture_length`,
+`--mipwrangler_split_read_length` (for mips that can't be stitched, the longest their R1/R2 halves are cut to; measured from the reads by default),
+`--mipwrangler_auto_split_cuts` (on by default: each half is cut where at least 75% of its reads pass quality and before any homopolymer of 15+ bases most of its reads show, one cut per half for all samples, from `mipSplitCutLengths`; written to `splitCuts/`), `--mipwrangler_split_cut_args`,
+`--mipwrangler_families_per_batch`, `--mipwrangler_no_contam_correction`, `--mipwrangler_process_sample_args`,
+`--mipwrangler_clustering_args`, `--mipwrangler_pop_clustering_args`, `--mipwrangler_pmo_panel_name`,
+`--meta_fnp` (added to the PMO's specimens, sample column `--mipwrangler_meta_sample_col`),
+`--mipwrangler_exe` (the MIPWrangler executable, e.g. a full path when not using a container).
+
+The same analysis without nextflow:
+
+```bash
+MIPWrangler mipSetup --pipeline slim --masterDir analysis --dir fastq/ --mipArmsFilename mipArms.txt --mipSampleFile allMipsSamplesNames.tab.txt --mipServerNumber 1 --numThreads 16
+analysis/scripts/runAnalysis.sh
+```
+
+```bash
+nextflow run elucidatornf/mipwrangler.nf \
+      --input_fastq_dir fastq/ \
+      --mipwrangler_mip_arms_fnp mipArms.txt \
+      --outdir analysis_mips \
+      -profile <docker/singularity/apptainer/.../institute>
+```
+
 ### PathWeaver targeted region extraction — `pathweaver_extract_regions.nf`
 
 **Required:** `--bams_dir`, `--genome_fnp` (or `--download_plasmodium_genomes`), `--outdir`, **and exactly one** way to
