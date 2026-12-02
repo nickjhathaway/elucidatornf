@@ -388,6 +388,7 @@ The arms file needs these columns: `mip_id`, `mip_family`, `extension_arm`, `lig
 `--mipwrangler_auto_split_cuts` (on by default: each half is cut where at least 75% of its reads pass quality and before any homopolymer of 15+ bases most of its reads show, one cut per half for all samples, from `mipSplitCutLengths`; written to `splitCuts/`), `--mipwrangler_split_cut_args`,
 `--mipwrangler_families_per_batch`, `--mipwrangler_no_contam_correction`, `--mipwrangler_process_sample_args`,
 `--mipwrangler_memory_per_fastq_gb` and `--mipwrangler_held_memory_fraction` (each sample's task asks for memory by its fastq size, and its held reads are kept to a share of it: a deeper sample drops whole barcode families of its deepest targets instead of running out of memory, shown in `thinnedReads` of `sampleStats`),
+`--mipwrangler_open_memory_fraction` (a clustering batch works on only as many mip families at once as their reads fit in this share of its task memory; a family too big for it runs alone),
 `--mipwrangler_clustering_args`, `--mipwrangler_pop_clustering_args`, `--mipwrangler_pmo_panel_name`,
 `--meta_fnp` (added to the PMO's specimens, sample column `--mipwrangler_meta_sample_col`),
 `--mipwrangler_exe` (the MIPWrangler executable, e.g. a full path when not using a container).

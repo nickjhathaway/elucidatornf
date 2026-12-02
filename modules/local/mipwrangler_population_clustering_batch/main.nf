@@ -22,6 +22,12 @@ process MIPWRANGLER_POPULATION_CLUSTERING_BATCH {
     def contam_arg = params.mipwrangler_no_contam_correction.toString().toBoolean() ? '--noContamCorrection' : ''
     def clustering_arg = params.mipwrangler_clustering_args ? "--clusteringArgs='${params.mipwrangler_clustering_args}'" : ''
     def pop_clustering_arg = params.mipwrangler_pop_clustering_args ? "--popClusteringArgs='${params.mipwrangler_pop_clustering_args}'" : ''
+    // start only as many families as fit in the memory this task was given, unless the arguments set it
+    def open_arg = ''
+    def open_fraction = params.mipwrangler_open_memory_fraction as double
+    if (task.memory && open_fraction > 0 && !extra_args.contains('--maxOpenMemoryGb')) {
+        open_arg = "--maxOpenMemoryGb ${String.format('%.3f', Math.max(0.001d, task.memory.toMega() / 1024.0d * open_fraction))}"
+    }
     """
     printf '%s\\n' ${families.join(' ')} > ${batch_name}_families.txt
     meta_arg=""
@@ -36,6 +42,6 @@ process MIPWRANGLER_POPULATION_CLUSTERING_BATCH {
         --outDir batches \\
         --workDir ${batch_name}_work \\
         --numThreads ${task.cpus} \\
-        \${meta_arg} ${contam_arg} ${clustering_arg} ${pop_clustering_arg} ${extra_args}
+        ${open_arg} \${meta_arg} ${contam_arg} ${clustering_arg} ${pop_clustering_arg} ${extra_args}
     """
 }
