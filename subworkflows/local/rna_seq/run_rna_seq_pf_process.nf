@@ -65,8 +65,12 @@ def pathweaverInputs(sets, pathweaver_dir, sample_id, fastqs) {
 }
 
 // per-sample tables of the joint quant, published in joint_quants/
+def jointQuantTableNames() {
+    return ['set_counts', 'pathweaver_group_counts', 'contig_counts', 'vsa_gene_counts', 'domain_counts']
+}
+
 def jointQuantTables(joint_dir, sample_id) {
-    return ['set_counts', 'pathweaver_group_counts', 'contig_counts', 'vsa_gene_counts']
+    return jointQuantTableNames()
         .collect { table -> file("${joint_dir}/${sample_id}_${table}.tsv") }
 }
 
@@ -372,6 +376,14 @@ workflow RUN_RNASEQ_PROCESS_PF{
     KMER_SET_SORT(KMER_SET_FILTER.out.kept.map { sid, kept_r1, kept_r2 ->
         tuple(sid, kept_r1, kept_r2, kmer_sort_table_fnp, kmer_sort_non_unique, kmer_extraction_dir)
     })
+    // a sample with no reads sorted to any gene has nothing to assemble; say so instead of finishing quietly
+    KMER_SET_SORT.out.counts
+        .map { sid, _extraction, _multihit, _inverse_pairs -> tuple(sid, true) }
+        .join(KMER_SET_SORT.out.fastqs.map { sid, _fastqs -> tuple(sid, true) }, remainder: true)
+        .filter { _sid, _counted, sorted -> sorted == null }
+        .subscribe { sid, _counted, _sorted ->
+            log.warn "${sid}: the k-mer sort assigned no reads to any gene, so nothing is assembled; check its read length against --rnaseq_kmer_sort_min_read_length"
+        }
 
     COMBINE_KMER_FILTER_COUNTS(KMER_SET_FILTER.out.counts
         .map { _sid, extraction, multihit, inverse_pairs -> [extraction, multihit, inverse_pairs] }
@@ -508,10 +520,10 @@ workflow RUN_RNASEQ_PROCESS_PF{
             })
 
         // run-wide tables, from this run's samples and the skipped samples' published tables
-        def joint_table_names = ['set_counts', 'pathweaver_group_counts', 'contig_counts', 'vsa_gene_counts']
+        def joint_table_names = jointQuantTableNames()
         RNASEQ_JOINT_QUANT.out
-            .flatMap { _sid, _quant_sf, _lib_format, _meta_info, set_counts, group_counts, contig_counts, gene_counts ->
-                [set_counts, group_counts, contig_counts, gene_counts]
+            .flatMap { _sid, _quant_sf, _lib_format, _meta_info, set_counts, group_counts, contig_counts, gene_counts, domain_counts ->
+                [set_counts, group_counts, contig_counts, gene_counts, domain_counts]
             }
             .mix(joint_done.filter { _sid, _n_sets, _assemblies, todo -> !todo }
                 .flatMap { sid, _n_sets, _assemblies, _todo -> jointQuantTables(joint_dir, sid) })

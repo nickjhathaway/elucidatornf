@@ -1,12 +1,17 @@
 #!/usr/bin/env python3
 """Tables from one sample's joint salmon quant of the Pf transcripts plus its PathWeaver contigs.
 
-Writes <out_prefix>_{contig_counts,pathweaver_group_counts,set_counts,vsa_gene_counts}.tsv.
+Writes <out_prefix>_{contig_counts,pathweaver_group_counts,domain_counts,set_counts,vsa_gene_counts}.tsv.
 
 Read counts are salmon NumReads (fragments), except kmer_sort_reads, which counts reads (each
 mate) as extractByCountingUniqKmersFromSets does. A contig is labelled with a 3D7 gene when its
 best alignment to that gene's transcripts reaches --label_min_identity over --label_min_coverage
 of the contig and no other gene aligns as well; otherwise it is "ambiguous" (ties) or left blank.
+With --ats_bucket, contigs mostly covered by ATS domain hits are counted in one <set>:ATS group
+instead of their PathWeaver group, since the conserved ATS joins otherwise unrelated vars.
+--ats_regroup also regroups the other contigs: the assembly graph's edges are rebuilt as exact
+klen - 1 end overlaps between contigs and, without the ATS contigs, each connected component is a
+<set>:r<N> group. domain_counts splits each contig's reads over its domain hits by length.
 Standard library only, since the pipeline image has no conda python.
 """
 
@@ -110,6 +115,72 @@ def read_labels(fnp, tx_gene, min_identity, min_coverage):
     return out
 
 
+def covered_fraction(doms, length, prefix):
+    """share of the contig covered by domain hits whose model starts with prefix"""
+    covered = set()
+    for a, b, _st, model in doms:
+        if model.startswith(prefix):
+            covered.update(range(a, b + 1))
+    return len(covered) / length if length else 0.0
+
+
+def read_fasta(fnp):
+    seqs, name = {}, None
+    with open_text(fnp) as fh:
+        for line in fh:
+            line = line.strip()
+            if line.startswith(">"):
+                name = line[1:].split()[0]
+                seqs[name] = []
+            elif name is not None:
+                seqs[name].append(line.upper())
+    return {n: "".join(s) for n, s in seqs.items()}
+
+
+COMP = str.maketrans("ACGTN", "TGCAN")
+
+
+def overlap_edges(seqs, min_len=20, max_len=63):
+    """PathWeaver graph edges between contigs: exact end overlaps on either strand, at the overlap length
+    (klen - 1) most edges share"""
+    rc = {n: s.translate(COMP)[::-1] for n, s in seqs.items()}
+
+    def at(olen):
+        starts = collections.defaultdict(list)  # a contig's first olen bases, or the reverse complement of its last
+        for n, s in seqs.items():
+            if len(s) > olen:
+                starts[s[:olen]].append(n)
+                starts[rc[n][:olen]].append(n)
+        edges = set()
+        for a, s in seqs.items():
+            if len(s) > olen:
+                for end in (s[-olen:], rc[a][-olen:]):
+                    edges.update(tuple(sorted((a, b))) for b in starts.get(end, []) if b != a)
+        return edges
+    best = set()
+    for olen in range(min_len, max_len + 1):
+        edges = at(olen)
+        if len(edges) > len(best):
+            best = edges
+    return best
+
+
+def components(nodes, edges):
+    parent = {n: n for n in nodes}
+
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+    for a, b in edges:
+        parent[find(a)] = find(b)
+    members = collections.defaultdict(list)
+    for n in nodes:
+        members[find(n)].append(n)
+    return sorted(sorted(m) for m in members.values())
+
+
 def write_table(fnp, header, rows):
     with open(fnp, "w") as out:
         out.write("\t".join(header) + "\n")
@@ -135,8 +206,19 @@ def main():
     p.add_argument("--paf", default="", help="minimap2 -c PAF of the contigs vs the 3D7 transcripts of the sets")
     p.add_argument("--label_min_identity", type=float, default=0.995)
     p.add_argument("--label_min_coverage", type=float, default=0.9)
+    p.add_argument("--ats_bucket", action="store_true",
+                   help="count contigs with ATS hits over >= --ats_min_fraction of their length in a <set>:ATS group")
+    p.add_argument("--ats_min_fraction", type=float, default=0.5)
+    p.add_argument("--ats_model_prefix", default="ATS", help="domain models that mark ATS")
+    p.add_argument("--ats_regroup", action="store_true",
+                   help="with the ATS contigs bucketed (implies --ats_bucket), regroup the rest by the assembly graph's end overlaps")
+    p.add_argument("--contigs", default="", help="the contigs, named as in --contig_key; needed by --ats_regroup")
     p.add_argument("--out_prefix", required=True)
     args = p.parse_args()
+    if args.ats_regroup:
+        args.ats_bucket = True
+        if not args.contigs:
+            p.error("--ats_regroup needs --contigs")
 
     sets = [s for s in args.sets.split(",") if s]
     tx_gene = {}
@@ -170,8 +252,22 @@ def main():
     if missing:
         sys.exit(f"{len(missing)} contigs are missing from {args.quant}, e.g. {missing[0]}")
 
+    ats = {n: covered_fraction(domains.get(n, []), c["length"], args.ats_model_prefix) for n, c in contigs.items()}
+    count_group_of = {}
+    for n, c in contigs.items():
+        in_bucket = args.ats_bucket and ats[n] >= args.ats_min_fraction
+        count_group_of[n] = f"{c['set']}:ATS" if in_bucket else f"{c['set']}:{c['group']}"
+    if args.ats_regroup:
+        seqs = read_fasta(args.contigs)
+        for s in sets:
+            kept = {n: seqs[n] for n, c in contigs.items() if c["set"] == s and not count_group_of[n].endswith(":ATS")}
+            for i, members in enumerate(components(list(kept), overlap_edges(kept))):
+                for n in members:
+                    count_group_of[n] = f"{s}:r{i}"
+
     contig_rows, groups = [], collections.defaultdict(lambda: {"contigs": 0, "bp": 0, "reads": 0.0, "tpm": 0.0,
                                                                 "domains": collections.Counter(), "genes": collections.Counter()})
+    domain_totals = collections.defaultdict(lambda: {"contigs": 0, "reads": 0.0, "tpm": 0.0, "contig_reads": 0.0})
     labelled = collections.defaultdict(lambda: [0, 0.0])
     for name in sorted(contigs, key=lambda n: (contigs[n]["set"], n)):
         c = contigs[name]
@@ -179,10 +275,19 @@ def main():
         doms = domains.get(name, [])
         gene, identity, coverage, label = labels.get(name, ("", 0.0, 0.0, ""))
         group_id = f"{c['set']}:{c['group']}"
-        contig_rows.append([args.sample, name, c["set"], group_id, c["length"], c["coverage"], fmt(el), fmt(nr), fmt(tpm, 4),
-                            ";".join(f"{m}{'(-)' if st == '-' else ''}:{a}-{b}" for a, b, st, m in doms),
+        count_group = count_group_of[name]
+        for model in {m for _a, _b, _st, m in doms}:
+            d = domain_totals[(c["set"], model)]
+            d["contigs"] += 1
+            d["contig_reads"] += nr
+        for a, b, _st, model in doms:
+            share = (b - a + 1) / c["length"] if c["length"] else 0.0
+            domain_totals[(c["set"], model)]["reads"] += nr * share
+            domain_totals[(c["set"], model)]["tpm"] += tpm * share
+        contig_rows.append([args.sample, name, c["set"], group_id, count_group, c["length"], c["coverage"], fmt(el), fmt(nr), fmt(tpm, 4),
+                            ";".join(f"{m}{'(-)' if st == '-' else ''}:{a}-{b}" for a, b, st, m in doms), fmt(ats[name]),
                             gene, fmt(identity, 4) if gene else "", fmt(coverage, 4) if gene else "", label])
-        g = groups[(c["set"], group_id)]
+        g = groups[(c["set"], count_group)]
         g["contigs"] += 1
         g["bp"] += c["length"]
         g["reads"] += nr
@@ -195,8 +300,8 @@ def main():
             labelled[label][1] += nr
 
     write_table(f"{args.out_prefix}_contig_counts.tsv",
-                ["sample", "contig", "set", "pathweaver_group", "length", "pathweaver_coverage", "effective_length",
-                 "num_reads", "tpm", "domains", "best_3d7_gene", "best_3d7_identity", "best_3d7_contig_coverage", "gene_3d7"],
+                ["sample", "contig", "set", "pathweaver_group", "count_group", "length", "pathweaver_coverage", "effective_length",
+                 "num_reads", "tpm", "domains", "ats_fraction", "best_3d7_gene", "best_3d7_identity", "best_3d7_contig_coverage", "gene_3d7"],
                 contig_rows)
 
     write_table(f"{args.out_prefix}_pathweaver_group_counts.tsv",
@@ -205,6 +310,11 @@ def main():
                   ";".join(f"{m}:{n}" for m, n in sorted(g["domains"].items(), key=lambda kv: (-kv[1], kv[0]))),
                   ";".join(f"{m}:{n}" for m, n in sorted(g["genes"].items(), key=lambda kv: (-kv[1], kv[0])))]
                  for (s, gid), g in sorted(groups.items(), key=lambda kv: (kv[0][0], -kv[1]["reads"], kv[0][1]))])
+
+    write_table(f"{args.out_prefix}_domain_counts.tsv",
+                ["sample", "set", "domain", "contigs", "num_reads", "tpm", "contig_num_reads"],
+                [[args.sample, s, m, d["contigs"], fmt(d["reads"]), fmt(d["tpm"], 4), fmt(d["contig_reads"])]
+                 for (s, m), d in sorted(domain_totals.items(), key=lambda kv: (kv[0][0], -kv[1]["reads"], kv[0][1]))])
 
     set_rows = []
     for s in sets:

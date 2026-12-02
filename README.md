@@ -525,6 +525,15 @@ The joint quant of the PathWeaver contigs (`--rnaseq_joint_quant`, on by default
 | `hmm_<set>.txt[.gz]` (HMMER3, one per PathWeaver set) | `--rnaseq_joint_quant_hmms '<set>:<file>,...'` | no domains for that set |
 | `vsa_gene_sets.tsv` (`gene<TAB>set`, with that header) | `--rnaseq_joint_quant_gene_sets_fnp` | [`assets/rnaseq_pf3d7_vsa_gene_sets.tsv`](assets/rnaseq_pf3d7_vsa_gene_sets.tsv) |
 
+`--rnaseq_joint_quant_ats_bucket` (off by default) counts contigs whose ATS domain hits cover at least
+`--rnaseq_joint_quant_ats_min_fraction` (0.5) of them in one `<set>:ATS` group instead of their
+PathWeaver group. The conserved ATS links otherwise unrelated vars into one group; on 24 3D7 samples
+the bucket cut the vars sharing a group with another var from 90% to 51%. It needs the vars HMMs,
+whose ATS models mark the ATS. `--rnaseq_joint_quant_ats_regroup` (off) also regroups the other contigs
+as the components of the assembly graph without the ATS contigs, rebuilt from the contigs' end overlaps:
+37% of vars then share a group, but split vars are joined in one group half as often. Joint quant
+tables already in `--outdir` are not rebuilt when either is toggled.
+
 Without the directory, every flag must be set. A `nonUniqueKmers_<table name>` file next to a
 k-mer table is used automatically. All reference files are checked before anything runs:
 they must exist with their indexes, every contig to remove must be in its genome, the Salmon

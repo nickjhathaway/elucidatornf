@@ -109,10 +109,15 @@ process RNASEQ_JOINT_QUANT {
           path("${sample_id}_set_counts.tsv"),
           path("${sample_id}_pathweaver_group_counts.tsv"),
           path("${sample_id}_contig_counts.tsv"),
-          path("${sample_id}_vsa_gene_counts.tsv")
+          path("${sample_id}_vsa_gene_counts.tsv"),
+          path("${sample_id}_domain_counts.tsv")
 
     script:
     def sets = (contigs instanceof List ? contigs : [contigs]).collect { f -> "${f}".tokenize('/')[-1] - ~/_output_aboveCutOff\.fasta$/ }.sort()
+    def ats_regroup = params.rnaseq_joint_quant_ats_regroup.toString().toBoolean()
+    def ats_args = ats_regroup || params.rnaseq_joint_quant_ats_bucket.toString().toBoolean()
+        ? "--ats_bucket --ats_min_fraction ${params.rnaseq_joint_quant_ats_min_fraction}" + (ats_regroup ? ' --ats_regroup --contigs contigs.fa' : '')
+        : ''
     """
     # contigs renamed <set>__<contig>; the PathWeaver header (group, coverage) goes in a key
     : > contigs.fa
@@ -165,6 +170,7 @@ process RNASEQ_JOINT_QUANT {
         --gene_sets ${gene_sets} \\
         --hmm_hits "\${hits[@]}" \\
         --paf contigs_vs_3d7.paf \\
+        ${ats_args} \\
         --out_prefix ${sample_id}
 
     elucidator addColumn \\
@@ -181,7 +187,7 @@ process RNASEQ_JOINT_QUANT {
     """
     echo | gzip > ${sample_id}_joint_quant.sf.gz
     touch ${sample_id}_joint_quant_lib_format_counts.json ${sample_id}_joint_quant_meta_info.json
-    for t in set_counts pathweaver_group_counts contig_counts vsa_gene_counts; do
+    for t in set_counts pathweaver_group_counts contig_counts vsa_gene_counts domain_counts; do
         printf 'sample\\tsets\\n${sample_id}\\t${sets.join(',')}\\n' > ${sample_id}_\${t}.tsv
     done
     """

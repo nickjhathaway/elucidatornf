@@ -103,7 +103,18 @@ process KMER_SET_SORT {
         ? "--kmerFrequencyCorrection --kmerFrequencyCorrectionMaxCandidateDepth ${params.rnaseq_kmer_sort_frequency_max_candidate_depth}"
         : ''
     def extra_args = params.rnaseq_kmer_sort_extra_args ?: ''
+    def min_len = params.rnaseq_kmer_sort_min_read_length
     """
+    # reads shorter than this are not sorted: the set value, else 75 or 3/4 of the median read length
+    # (of the first 100k), whichever is smaller, so 75-76 bp libraries are not dropped whole
+    min_len="${min_len != null ? min_len : ''}"
+    if [ -z "\${min_len}" ]; then
+        median_len=\$(set +o pipefail; zcat ${r1} | awk 'NR % 4 == 2 {c[length(\$0)]++; n++} NR >= 400000 {exit}
+            END {half = n / 2; for (l = 0; l <= 100000 && n; l++) if (l in c) {s += c[l]; if (s >= half) {print l; exit}} print 0}')
+        min_len=\$(( median_len * 3 / 4 < 75 ? median_len * 3 / 4 : 75 ))
+    fi
+    echo "k-mer sort minimum read length: \${min_len}"
+
     elucidator extractByCountingUniqKmersFromSets \\
         --fastq1gz ${r1} \\
         --fastq2gz ${r2} \\
@@ -112,7 +123,7 @@ process KMER_SET_SORT {
         --dout kmer_sort \\
         --overWriteDir \\
         --numThreads ${task.cpus} \\
-        --smallLenCutOff 75 \\
+        --smallLenCutOff \${min_len} \\
         --maxIterations 10 \\
         --excludeSetNames ${params.rnaseq_kmer_sort_exclude_sets} \\
         --filterMultiHitReads \\

@@ -715,6 +715,11 @@
             "default": 3,
             "description": "largest k-mer depth (reads, duplicate fragments counted once) eligible for frequency correction (0 removes the cap); keeps real copy variation in tandem-repeat genes and paralogs, while low-quality miscalls above it are still corrected"
         },
+        "rnaseq_kmer_sort_min_read_length": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "reads shorter than this are not sorted by the k-mer sort pass; default 75, or 3/4 of each sample's median read length when that is smaller (a 75 bp library trimmed to 74 would otherwise lose every read)"
+        },
         "rnaseq_kmer_sort_extra_args": {
             "type": "string",
             "description": "extra arguments for extractByCountingUniqKmersFromSets in the sort pass"
@@ -759,6 +764,23 @@
         "rnaseq_joint_quant_hmms": {
             "type": "string",
             "description": "'<set>:<HMMER3 file>,...' domain models searched on the contigs; default hmm_<set>.txt[.gz] in --rnaseq_ref_files_dir"
+        },
+        "rnaseq_joint_quant_ats_bucket": {
+            "type": "boolean",
+            "default": false,
+            "description": "count contigs mostly covered by ATS domain hits (models ATS*) in one <set>:ATS group instead of their PathWeaver group, whose ATS links join otherwise unrelated vars; needs the vars HMMs"
+        },
+        "rnaseq_joint_quant_ats_min_fraction": {
+            "type": "number",
+            "default": 0.5,
+            "minimum": 0,
+            "maximum": 1,
+            "description": "share of a contig's length the ATS hits must cover for --rnaseq_joint_quant_ats_bucket"
+        },
+        "rnaseq_joint_quant_ats_regroup": {
+            "type": "boolean",
+            "default": false,
+            "description": "with the ATS contigs bucketed (implies --rnaseq_joint_quant_ats_bucket), regroup the other contigs as the components of the assembly graph without them, rebuilt from the contigs' end overlaps: purer groups, but a var is split over more of them"
         },
         "wgs_host1_filter_genome_fasta_fnp": {
             "type": "string",
