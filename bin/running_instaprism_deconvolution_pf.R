@@ -65,6 +65,13 @@ option_list <- list(
     action = "store_true",
     default = FALSE,
     help    = "whether to use the top diff genes instead of all the genes [default: %default]",
+  ),
+  make_option(
+    c("--min_expressed_genes"),
+    type    = "integer",
+    default = 100L,
+    help    = "Skip (report NA for) samples with fewer non-zero reference genes than this; InstaPrism cannot fit them [default: %default]",
+    metavar = "INT"
   )
 )
 
@@ -220,16 +227,72 @@ ip_ref <- refPrepare(
 bulk_for_ip <- as.matrix(all_quants_sp[, 2:ncol(all_quants_sp)])
 rownames(bulk_for_ip) = all_quants_sp$new_name
 
-# run InstaPrism
-message("Running InstaPrism deconvolution...")
-ip_result <- InstaPrism(
-  bulk_Expr  = bulk_for_ip,
-  refPhi_cs  = ip_ref
-)
+# InstaPrism fails on a sample with very few non-zero genes (e.g. almost no Pf
+# reads), and the error kills the whole batch, so skip such samples and report
+# NA for them.
+coarse_types <- sort(unique(as.character(cell_type_labels)))
+fine_types <- sort(unique(as.character(cell_state_labels)))
+min_genes <- max(opt$min_expressed_genes, length(fine_types) + 1L)
+expressed_genes <- colSums(bulk_for_ip > 0)
+low_samples <- names(expressed_genes)[expressed_genes < min_genes]
+for (s in low_samples) {
+  message(sprintf(
+    "Skipping %s: %d non-zero reference genes (< %d), proportions reported as NA",
+    s, expressed_genes[[s]], min_genes
+  ))
+}
+fit_samples <- setdiff(colnames(bulk_for_ip), low_samples)
+
+na_props <- function(samples, types) {
+  matrix(NA_real_, nrow = length(samples), ncol = length(types),
+         dimnames = list(samples, types))
+}
+na_result <- function(samples) {
+  list(type = na_props(samples, coarse_types), state = na_props(samples, fine_types))
+}
+
+# Post.ini estimates are fit per sample, so a batch can be split without
+# changing any sample's result.
+run_instaprism <- function(samples) {
+  res <- InstaPrism(
+    bulk_Expr = bulk_for_ip[, samples, drop = FALSE],
+    refPhi_cs = ip_ref
+  )
+  list(
+    type  = t(res@Post.ini.ct@theta)[samples, , drop = FALSE],
+    state = t(res@Post.ini.cs@theta)[samples, , drop = FALSE]
+  )
+}
+
+bind_results <- function(results) {
+  list(
+    type  = do.call(rbind, lapply(results, function(r) r$type[, coarse_types, drop = FALSE])),
+    state = do.call(rbind, lapply(results, function(r) r$state[, fine_types, drop = FALSE]))
+  )
+}
+
+ip_props <- na_result(character(0))
+if (length(fit_samples) > 0) {
+  message("Running InstaPrism deconvolution...")
+  ip_props <- tryCatch(
+    run_instaprism(fit_samples),
+    error = function(e) {
+      # one failing sample stops the batch; refit one at a time to keep the rest
+      message("InstaPrism failed on the batch (", conditionMessage(e), "), refitting each sample alone...")
+      bind_results(lapply(fit_samples, function(s) {
+        tryCatch(run_instaprism(s), error = function(e2) {
+          message(sprintf("InstaPrism failed for %s (%s), proportions reported as NA", s, conditionMessage(e2)))
+          na_result(s)
+        })
+      }))
+    }
+  )
+}
+ip_props <- bind_results(list(ip_props, na_result(low_samples)))
 
 # extract cell type fractions
 # Cell type level (coarse)
-ip_props_type <- t(ip_result@Post.ini.ct@theta)
+ip_props_type <- ip_props$type[colnames(bulk_for_ip), , drop = FALSE]
 ip_props_type_df <- as.data.frame(ip_props_type) %>%
   tibble::rownames_to_column("sample") %>%
   tidyr::pivot_longer(-sample, names_to = "stage", values_to = "proportion")
@@ -254,7 +317,7 @@ if (length(not_nested) > 0) {
 }
 
 # Cell state level (fine)
-ip_props_state <- t(ip_result@Post.ini.cs@theta)
+ip_props_state <- ip_props$state[colnames(bulk_for_ip), , drop = FALSE]
 ip_props_state_df <- as.data.frame(ip_props_state) %>%
   tibble::rownames_to_column("sample") %>%
   tidyr::pivot_longer(-sample, names_to = "stage", values_to = "proportion") %>%

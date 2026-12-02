@@ -27,6 +27,13 @@ option_list <- list(
     metavar = "INT"
   ),
   make_option(
+    c("--min_expressed_genes"),
+    type    = "integer",
+    default = 100L,
+    help    = "Skip (report NA for) samples with fewer non-zero reference genes than this; MuSiC cannot fit them [default: %default]",
+    metavar = "INT"
+  ),
+  make_option(
     c("--output"),
     type    = "character",
     default = NULL,
@@ -148,36 +155,74 @@ sc_sce <- SingleCellExperiment(
   )
 )
 
-# Build bulk ExpressionSet
+# Build bulk matrix
 bulk_mat <- as.matrix(all_quants_sp[, 2:ncol(all_quants_sp)])
 rownames(bulk_mat) <- all_quants_sp$new_name
-bulk_eset <- ExpressionSet(assayData = bulk_mat)
+
+# MuSiC fits each sample on its non-zero genes only. A sample with fewer of
+# those than cell types (e.g. almost no Pf reads) makes its fit singular, and
+# the error kills the whole batch, so skip such samples and report NA for them.
+cell_types <- sort(unique(as.character(cell_labels)))
+min_genes <- max(opt$min_expressed_genes, length(cell_types) + 1L)
+expressed_genes <- colSums(bulk_mat > 0)
+low_samples <- names(expressed_genes)[expressed_genes < min_genes]
+for (s in low_samples) {
+  message(sprintf(
+    "Skipping %s: %d non-zero reference genes (< %d), proportions reported as NA",
+    s, expressed_genes[[s]], min_genes
+  ))
+}
+fit_samples <- setdiff(colnames(bulk_mat), low_samples)
 
 # music_prop subsets bulk.mtx without drop = FALSE, so a single sample
 # collapses to a vector and it fails. Each sample is scaled and fit on its
 # own, so run a one-sample batch with a duplicate column and keep only the
 # real sample's row.
-music_bulk_mat <- bulk_mat
-if (ncol(bulk_mat) == 1) {
-  music_bulk_mat <- cbind(bulk_mat, bulk_mat)
-  colnames(music_bulk_mat) <- c(
-    colnames(bulk_mat),
-    paste0(colnames(bulk_mat), "__music_duplicate")
+run_music <- function(samples) {
+  mat <- bulk_mat[, samples, drop = FALSE]
+  if (ncol(mat) == 1) {
+    mat <- cbind(mat, mat)
+    colnames(mat) <- c(samples, paste0(samples, "__music_duplicate"))
+  }
+  res <- music_prop(
+    bulk.mtx = mat,
+    sc.sce   = sc_sce,
+    clusters = "cellType",
+    samples  = "pseudoDonor",
+    verbose  = TRUE
   )
+  res$Est.prop.weighted[samples, , drop = FALSE]
 }
 
-# Run MuSiC
-message("Running MuSiC deconvolution...")
-music_result <- music_prop(
-  bulk.mtx = music_bulk_mat,
-  sc.sce   = sc_sce,
-  clusters = "cellType",
-  samples  = "pseudoDonor",
-  verbose  = TRUE
-)
+na_props <- function(samples) {
+  matrix(NA_real_, nrow = length(samples), ncol = length(cell_types),
+         dimnames = list(samples, cell_types))
+}
 
-# Extract and write results
-music_props <- music_result$Est.prop.weighted[colnames(bulk_mat), , drop = FALSE]
+music_props <- na_props(character(0))
+if (length(fit_samples) > 0) {
+  message("Running MuSiC deconvolution...")
+  music_props <- tryCatch(
+    run_music(fit_samples),
+    error = function(e) {
+      # one failing sample stops the batch; refit one at a time to keep the rest
+      message("MuSiC failed on the batch (", conditionMessage(e), "), refitting each sample alone...")
+      per_sample <- lapply(fit_samples, function(s) {
+        tryCatch(run_music(s), error = function(e2) {
+          message(sprintf("MuSiC failed for %s (%s), proportions reported as NA", s, conditionMessage(e2)))
+          na_props(s)
+        })
+      })
+      cols <- colnames(per_sample[[which.max(sapply(per_sample, function(m) !all(is.na(m))))]])
+      do.call(rbind, lapply(per_sample, function(m) m[, cols, drop = FALSE]))
+    }
+  )
+}
+if (length(low_samples) > 0) {
+  cols <- if (ncol(music_props) > 0) colnames(music_props) else cell_types
+  music_props <- rbind(music_props[, cols, drop = FALSE], na_props(low_samples)[, cols, drop = FALSE])
+}
+music_props <- music_props[colnames(bulk_mat), , drop = FALSE]
 
 music_props_df <- as.data.frame(music_props) %>%
   tibble::rownames_to_column("sample") %>%
