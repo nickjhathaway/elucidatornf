@@ -43,10 +43,25 @@ def splitMips(arms_fnps) {
 }
 
 /**
- * MIPWrangler sample names are the text before the first _ of the fastq name
+ * The name before a paired fastq's mate designation, as MIPWrangler reads them: a final _R1/_R2 or, failing that,
+ * _1/_2 (SRA/ENA), optionally followed by a file number like _001; null when the name has neither
  */
-def mipSampleName(fastq) {
-    return fastq.name.toString().split('_')[0]
+def mipMatePrefix(fastq) {
+    def name = fastq.name.toString()
+    def m = name =~ /^(.+)_R[12](_[0-9]+)?\.fastq\.gz$/
+    if (!m.matches()) {
+        m = name =~ /^(.+)_[12](_[0-9]+)?\.fastq\.gz$/
+    }
+    return m.matches() ? m.group(1) : null
+}
+
+/**
+ * MIPWrangler sample names, named like the SeekDeep workflows name them (IlluminaInput): the name before the mate
+ * designation without the illumina suffix (index barcodes, _S, _L), e.g. 9 for 9_S390_L001_R1_001.fastq.gz and SRR123
+ * for SRR123_1.fastq.gz; --illumina_strip_sample_suffix false keeps the suffix
+ */
+def mipSampleName(fastq, boolean strip) {
+    return IlluminaInput.sampleName(mipMatePrefix(fastq), fastq, strip, [] as Set)
 }
 
 /**
@@ -64,7 +79,7 @@ def fastqsByReadLength(fastqs) {
 
 workflow MIPWRANGLER {
     take:
-    input_fastq_dir_raw // directory with the <sample>_..._R1_..fastq.gz/_R2_ files
+    input_fastq_dir_raw // directory with the paired fastqs, <sample>_S1_L001_R1_001.fastq.gz/_R2_ or <sample>_1.fastq.gz/_2 (several lanes of a sample are combined)
     mip_arms_fnp_raw // the mip arms file, or several separated by commas (combined panels)
     meta_fnp_raw // optional sample meta, params.empty_file_fnp when not given
     output_dir_raw
@@ -100,9 +115,12 @@ workflow MIPWRANGLER {
         if (fastqs.isEmpty()) {
             errors << "no .fastq.gz files in --input_fastq_dir '${input_fastq_dir_raw}'"
         }
-        def unpaired = fastqs.findAll { fq -> !(fq.name ==~ /.*_R[12]_.*\.fastq\.gz/) }
+        def unpaired = fastqs.findAll { fq -> mipMatePrefix(fq) == null }
         if (unpaired) {
-            errors << "fastq names need _R1_ / _R2_ (e.g. <sample>_S1_R1_001.fastq.gz), these don't: ${unpaired.collect { fq -> fq.name }.take(5).join(', ')}${unpaired.size() > 5 ? ' ...' : ''}"
+            log.warn "MIPWrangler: skipping ${unpaired.size()} fastq(s) whose names don't end in _R1/_R2 or _1/_2 (optionally then _001) .fastq.gz: ${unpaired.collect { fq -> fq.name }.take(5).join(', ')}${unpaired.size() > 5 ? ' ...' : ''}"
+            if (unpaired.size() == fastqs.size()) {
+                errors << "no fastqs in --input_fastq_dir '${input_fastq_dir_raw}' are named as read pairs (e.g. <sample>_S1_R1_001.fastq.gz or <sample>_1.fastq.gz)"
+            }
         }
     }
     def split_read_length = params.mipwrangler_split_read_length
@@ -126,7 +144,7 @@ Please correct the above issues and re-run.
     // the read length decides how the R1/R2 halves of mips that can't be stitched are cut, which has to be the same for
     // every sample so their halves cluster together; a mix of read lengths means sets sequenced differently
     //
-    def by_read_length = fastqsByReadLength(files("${input_fastq_dir}/*.fastq.gz").findAll { fq -> !fq.isEmpty() })
+    def by_read_length = fastqsByReadLength(files("${input_fastq_dir}/*.fastq.gz").findAll { fq -> !fq.isEmpty() && mipMatePrefix(fq) != null })
     def read_lengths = by_read_length.keySet().findAll { len -> len > 0 }.sort()
     if (read_lengths.size() > 1) {
         def found = read_lengths.collect { len ->
@@ -160,15 +178,16 @@ The read length decides which mips can be stitched and how the halves of the one
     // 1) one task per sample, all of a sample's fastqs (several lanes are fine) go together
     //
     //    the R1/R2 halves of mips that can't be stitched are first given one cut each from all samples' reads
+    def strip_suffix = params.illumina_strip_sample_suffix.toString().toBoolean()
     def fastqs_ch = channel.fromPath("${input_fastq_dir}/*.fastq.gz")
-        .filter { fq -> !file(fq).isEmpty() }
+        .filter { fq -> !file(fq).isEmpty() && mipMatePrefix(fq) != null }
     def split_cuts_ch = channel.value(file(params.empty_file_fnp))
     if (auto_split_cuts) {
-        MIPWRANGLER_SPLIT_CUT_LENGTHS(fastqs_ch.collect(), mip_arms_fnps, split_read_length, "${output_dir}/splitCuts")
+        MIPWRANGLER_SPLIT_CUT_LENGTHS(fastqs_ch.collect(), fastqs_ch.map { fq -> [fq.name.toString(), mipSampleName(fq, strip_suffix)] }.collect(flat: false), mip_arms_fnps, split_read_length, "${output_dir}/splitCuts")
         split_cuts_ch = MIPWRANGLER_SPLIT_CUT_LENGTHS.out.cuts.first()
     }
     def samples_ch = fastqs_ch
-        .map { fq -> tuple(mipSampleName(fq), fq) }
+        .map { fq -> tuple(mipSampleName(fq, strip_suffix), fq) }
         .groupTuple(sort: true)
     MIPWRANGLER_PROCESS_SAMPLE(samples_ch, mip_arms_fnps, split_read_length, split_cuts_ch)
 

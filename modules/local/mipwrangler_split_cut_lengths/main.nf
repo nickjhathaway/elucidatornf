@@ -5,6 +5,7 @@ process MIPWRANGLER_SPLIT_CUT_LENGTHS {
 
     input:
     path fastqs, stageAs: "fastqs/*"
+    val fastq_samples // [fastq file name, its sample] for each of the fastqs
     path mip_arms_fnps, stageAs: "mipArms/*"
     val split_read_length // the longest cut, the read length mipProcessSample is given
     val pub_dir
@@ -19,13 +20,15 @@ process MIPWRANGLER_SPLIT_CUT_LENGTHS {
     def mip_arms_arg = (mip_arms_fnps instanceof List ? mip_arms_fnps : [mip_arms_fnps]).collect { fnp -> fnp.toString() }.join(',')
     // one cut for each R1/R2 half of the mips that aren't stitched, from every sample's reads, so all samples cut the same bases
     def extra_args = task.ext.args ?: ''
+    // the samples' fastqs, named by the subworkflow as mipProcessSample's samples are
+    def sample_rows = fastq_samples.groupBy { row -> row[1] }
+        .collect { sample, rows -> "${sample}\t" + rows.collect { row -> "fastqs/${row[0]}" }.sort().join(',') }
+        .sort()
+    def sample_table = (["sample\tfiles"] + sample_rows).join('\n')
     """
-    # the samples' fastqs, a sample is the text before the first _ of the name
-    printf 'sample\\tfiles\\n' > sampleInputFiles.tsv
-    for fq in fastqs/*.fastq.gz; do
-        name=\$(basename "\$fq")
-        printf '%s\\t%s\\n' "\${name%%_*}" "\$PWD/\$fq"
-    done | sort -k1,1 | awk -F'\\t' '\$1 != prev { if (NR > 1) print line; line = \$1 "\\t" \$2; prev = \$1; next } { line = line "," \$2 } END { if (NR > 0) print line }' >> sampleInputFiles.tsv
+    cat > sampleInputFiles.tsv <<'END_OF_SAMPLES'
+${sample_table}
+END_OF_SAMPLES
 
     ${params.mipwrangler_exe} mipSplitCutLengths \\
         --mipArmsFilename ${mip_arms_arg} \\
