@@ -58,6 +58,7 @@ process VARIANT_CALL_ON_HAP_TABLE {
         --variantOccurrenceCutOff ${variant_occurrence_cut_off} \
         --ignoreSubFields site:LabCross,site:LabControl,site:LabContaminated \
         --dout variantCalls \
+        --lowWrite \
         --numThreads ${params.variant_calling_ncpus} \
         \${meta_arg} \
         \${pmo_arg} \

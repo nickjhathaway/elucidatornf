@@ -767,7 +767,7 @@
         },
         "rnaseq_joint_quant_ats_bucket": {
             "type": "boolean",
-            "default": false,
+            "default": true,
             "description": "count contigs mostly covered by ATS domain hits (models ATS*) in one <set>:ATS group instead of their PathWeaver group, whose ATS links join otherwise unrelated vars; needs the vars HMMs"
         },
         "rnaseq_joint_quant_ats_min_fraction": {

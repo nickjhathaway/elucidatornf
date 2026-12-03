@@ -52,6 +52,7 @@ process COMBINE_VARIANT_CALLS {
         --variantOccurrenceCutOff ${variant_occurrence_cut_off} \
         --ignoreSubFields site:LabCross,site:LabControl,site:LabContaminated \
         --dout variantCalls \
+        --lowWrite \
         --numThreads ${task.cpus} \
         \${meta_arg} \
         --exportLabIsolateSeqs \

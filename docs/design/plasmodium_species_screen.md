@@ -1,0 +1,525 @@
+# Plasmodium species screen and species-aware WGS preprocessing (design draft)
+
+Status: proposal, updated 2026-11-29 with Nick's decisions (see [Decisions](#decisions-2026-11-29)).
+The only step done is the Pm/Poc/Pow/Pk pan-genome rebuild (2026-11-29).
+
+## Goals
+
+1. **Screen**: a quick pass over raw fastq that estimates, per sample, the share of Plasmodium
+   reads from each species (Pf, Pv, Pm, Poc, Pow, Pk) and flags co-infections.
+2. **Decide**: use the screen to pick each sample's primary species, and whether it needs the
+   species-separation step.
+3. **Preprocess**: one Plasmodium preprocessing workflow (generalizing `wgs_preprocess_pf.nf`).
+   It has genomes for all species, picks which ones to use from the screen, and splits reads by
+   species when a co-infection is found.
+
+## Decisions (2026-11-29)
+
+| question | decision |
+|---|---|
+| classifier | **elucidator k-mer sets**. Work out an efficient way to store and look up k-mers longer than the custom hash's 19-mer limit. Also consider downsampling and edit-distance-robust k-mers (see A1) |
+| host genome | **keep the species genome inside the host-filter genome.** Without it, parasite reads get pulled to human. With it, the mapping parameters can be more lenient and remove more human. One combined all-species + human genome would avoid choosing per sample, but it may slow the mapping a lot. **Benchmark its speed** before deciding (C1) |
+| ambiguous reads | **lean toward giving them to the primary species.** Set the cut-offs from empirical data, not MAPQ (C3) |
+| P. cynomolgi | not added |
+| k-mer DB hosting | public release if the size allows; plan the hosting once the DB is settled |
+| subsampling | **random**, not the first N reads. Some public fastqs were regenerated from coordinate-sorted BAMs, so the first reads all come from a few chromosomes |
+
+## What the earlier work did (2021-2024)
+
+Sources: `Dropbox/.../allSRAData/classifyingSamples/crossSpecies/backup/determingCrossSpicies.qmd` and
+`Dropbox/.../Pf_Determine_Regions_Of_Interest/crossSpecies/processingForCrossSpeciesDetermination.qmd`.
+
+- **Unique 17-mers per species set.** Built with `elucidator findUniqKmersBetweenSeqSetsMulti`
+  (k=17, entropy filter 1.90-1.99). The sets were pf (13 isolates plus var/stevor exon fastas),
+  pv (PvP01, PvSal1), poc, pow, pk, pm (PmUG01, PmlGA01), mycoplasma and human (GRCh38).
+- **Counting.** `countingUniqKmersFromSetsInUnmappedAlns` ran on the unmapped/Pf BAMs, and
+  `countingUniqKmersFromSets` on fastq. The call was `fracUniqFound > 0.01` and `reads > 10000`.
+- **Organelles and rRNA.** Mito, apicoplast and rRNA k-mer sets were run with
+  `countingUniqKmersFromSetsInRegionsAlnsBestSet`, and `mash screen` was also tried.
+- **Separation.** bwa mapped reads to `combinedGenomes/allPf_allPk_allPm_allPo_allPv`, and
+  `BamFilterByChroms` ran once per species with an `allBut_<sp>.txt` list. Each species' reads were
+  then re-mapped to that species' single reference. The output is in
+  `/tank/data/plasmodium/falciparum/pfdata/mix_species_infections`.
+
+Problems to fix:
+- **Stale genomes.** PvSal1 is in pv and in the combined genome, and it carries human sequence. allPm
+  is mostly PmlGA01, the chimp "P. malariae-like" assembly. allPo is old.
+- **Short k-mers.** k=17 was chosen to fit the custom hash (19-mer maximum), and it needed entropy
+  filtering on these AT-rich genomes.
+- **Read assignment.** Separation took the primary alignment's chromosome at face value.
+
+## Genomes (njh)
+
+Rebuilt with the allPv recipe in `/tank/data/plasmodium/wgs_species_pan_genomes/` (see its README):
+
+| set | assemblies | notes |
+|---|---|---|
+| pf | `combinedGenomes/allPf` (2024-10-26) | current |
+| pv | `combinedGenomes/allPv` (2026-11-28: curated PvP01, then PvPAM and PvW1 blocks) | current. **PvSal1 excluded** (human junk) |
+| pm | PmUG01 | built 2026-11-29: 63 records, 33.6 Mb. **PmlGA01 kept out** (chimp P. malariae-like), so this is curated PmUG01 only |
+| poc | PocGH01, then Poc221 | built: 3,444 records, 44.9 Mb (Poc221 added 11.4 Mb of divergent own-species blocks) |
+| pow | PowCR01, then Pow222 | built: 3,316 records, 44.1 Mb (Pow222 added 10.5 Mb) |
+| pk | PKNH (PkH), then Malayan_Strain_Pk1 | built: 629 records, 27.6 Mb (Malayan added 3.3 Mb) |
+| human | T2T-CHM13v2 (plus GRCh38) | background set |
+
+Each assembly gets the human screen before its blocks are added. It is cut into 150 bp tiles
+(`seqkit sliding -W 150 -s 50`) that are mapped with `minimap2 -x sr` to T2T. Contigs that are mostly
+human are dropped, and human pieces are masked, but the conserved rRNA is kept.
+
+## Stage A: species screen
+
+### A1. Species k-mer database (offline, once per genome release)
+
+`build_plasmodium_species_db.nf` reads a `set → fasta list` TSV and writes the tables plus a manifest
+(assembly names, md5s, k, set sizes, elucidator version).
+
+**Which k-mers**, applied in this order:
+1. **Pan-unique.** The k-mer is in some assembly of the species, and in no other species and not in
+   human. Used for per-read classification.
+2. **Edit-distance robust.** Keep only k-mers that are **≥ 2 edits from every k-mer of every other set**
+   (human included). A single sequencing error or SNP in a read from another species, or from an
+   isolate missing from the DB, then can't produce a false hit. Checking each candidate's 1-edit
+   neighbours (3k substitutions, plus indels) against the other sets' full tables costs about
+   30M candidates × ~250 lookups per species. That is hours, but it runs once. This needs long k:
+   with short k, random 1-edit neighbours of another genome's k-mers are common.
+3. **Core.** The subset found in every assembly of the species. Used for the breadth check
+   (independent of isolate).
+4. **Organelle subsets.** Mito and apicoplast k-mers, kept separate, for presence evidence only.
+5. **Downsample by hash**, last (FracMinHash, as mash/sylph do): keep `hash(kmer) % s == 0`, s≈10.
+   Fractions stay unbiased, and a 150 bp read at k=31 still hits about 12 k-mers. Per-read hard-count
+   thresholds scale down to match.
+
+**Storing k > 19.** Done 2026-12-01: njhseq `TwoBitKmerEncoder` (2-bit, k ≤ 32, canonical, invertible
+`mix()` for hash sampling); the extractor k-mer paths in njhseq, elucidator and SeekDeep use it.
+
+**Sizes** (distinct canonical k-mers, ntCard 1.2.2 estimates, about ±1%; njh `~/claude_scratch/kmer_counts`):
+
+| set | k=21 | k=25 | k=31 |
+|---|---|---|---|
+| allPf / allPv / allPm | 23.2M / 33.6M / 29.5M | 25.1M / 34.5M / 30.4M | 27.2M / 35.4M / 31.1M |
+| allPoc / allPow / allPk | 35.3M / 34.1M / 22.0M | 36.0M / 34.8M / 22.5M | 36.7M / 35.6M / 23.0M |
+| six species together | 164M | 174M | 182M (the sum is 189M, so about 6.6M are shared between species) |
+| T2T-CHM13v2.0 | 2.26G | 2.39G | 2.52G |
+| GRCh38.p14 | 2.26G | 2.39G | 2.51G |
+| six species + T2T | 2.42G | 2.57G | 2.70G (human/parasite overlap is below ntCard's error) |
+| Mycoplasma orale + arginini | 1.36M | 1.37M | 1.34M |
+
+Memory at k=31:
+- **Build.** Everything the edit-distance filter checks neighbours against (six species + human) is 2.7G k-mers:
+  21.6 GB as one sorted `uint64` array, against about 100 GB as an `unordered_set`. Use sorted arrays: it fits in
+  memory on njh (251 GB) and arwen (124 GB), so no Bloom filter or on-disk structure is needed.
+- **Edit-distance filter cost.** About 176M species-unique candidates; after s=10 sampling about 18M, times about
+  250 one-edit neighbours, is about 4.4G lookups. That is an hour or two of binary searches on one core, minutes
+  when threaded, done once per release.
+- **Screen database.** After s=10 sampling the six species' unique k-mers are about 18M, or about 145 MB.
+
+**Builder** (done 2026-12-01, elucidator `kmerSetExp`, uncommitted):
+- `writeSortedKmers --fasta <f> --out <f>.kmers --kmerLength 31` writes a fasta's sorted, unique canonical codes as a binary
+  file (`NJHSKMR1` header: k, flags, count, then `uint64` codes) plus `<out>.json`. T2T: 1:55, 25.5 GB RSS, 2.512G k-mers.
+- `buildSpeciesKmerDb --sets sets.tsv --backgroundSets human --sampleEvery 10` reads rows of `set, role, name, kmers`.
+  `content` rows define a set; `core` rows are per-isolate assemblies (core = in every one); `subset` rows mark
+  organelle k-mers. It heap-merges every file into the union (sorted `uint64` + a set mask), keeps one-set k-mers,
+  samples them by `mix(code) % s`, then drops any with a one-edit source in another set. One-edit sources: 3k substitutions;
+  a read deletion (the prefix or suffix of the (k+1)-mer with a base inserted); a read insertion (the (k-1)-mer with a base removed,
+  plus a base at either end): 597 lookups at k=31 through a 2^26 top-bits index. Sampling before the edit filter gives the
+  same result as after, since both filters act on single k-mers. Outputs: `<set>.kmers`, `<set>_core.kmers`,
+  `<set>_<subset>.kmers`, `uniqueKmers.tsv.gz` (both orientations, readable by `extractByCountingUniqKmersFromSets`),
+  `stats.tsv`, `subsetStats.tsv`, `manifest.json`. Matches a brute-force Python version on synthetic sets.
+
+**First build** (njh `~/claude_scratch/speciesdb/real`: `run.sh`, `sets.tsv`, `db_s10/`). Content: the six `combinedGenomes/all*`,
+Mycoplasma orale+arginini, human = T2T + GRCh38. Core: the 13 Pf isolates, PvP01/PvPAM/PvW1 (raw), PmUG01, and
+PocGH01/Poc221, PowCR01/Pow222, PkH/MalayanPk1 (all curated). Subsets: `_API`/`_MIT` contigs of each pan-genome.
+Union 2.78G k-mers, 6.7M in more than one set. The build took 4:34 on 32 threads at 28 GB RSS (the merge 3.5 min, the edit filter 35 s).
+
+| set | unique | sampled (s=10) | removed by edit filter (subst / read del / read ins) | final | final core | apicoplast / mito |
+|---|---|---|---|---|---|---|
+| pf | 26.8M | 2.68M | 94.6k / 22.0k / 8.7k (4.7%) | 2.56M | 1.66M | 1,832 / 389 |
+| pv | 35.0M | 3.50M | 87.9k / 4.8k / 2.4k (2.7%) | 3.41M | 2.01M | 743 / 90 |
+| pm | 30.8M | 3.08M | 62.8k / 9.2k / 4.8k (2.5%) | 3.01M | 3.01M (one assembly) | 1,599 / 171 |
+| poc | 30.6M | 3.06M | 845.6k / 21.8k / 12.2k (28.7%) | 2.18M | 1.64M | 705 / 38 |
+| pow | 29.4M | 2.94M | 839.9k / 18.2k / 15.3k (29.7%) | 2.07M | 1.59M | 626 / 41 |
+| pk | 22.7M | 2.27M | 101.2k / 5.3k / 3.3k (4.8%) | 2.16M | 2.14M | 730 / 111 |
+| mycoplasma | 1.36M | 136k | 45 | 136k | - | - |
+
+- Poc and Pow share 6M k-mers and lose about 29% of their unique ones to one-substitution neighbours in each other. They are
+  sister species, so this is expected; they still keep about 2.1M k-mers each.
+- Mito keeps 38-389 k-mers per species (the mito genome is conserved), so for presence evidence the apicoplast (600-1,800) is the stronger subset.
+- Binary tables total 123 MB for the six species; `uniqueKmers.tsv.gz` is 265 MB.
+
+**v2: adapter masking (2026-12-01, current DB `db_v2_s10`, script `run_v2.sh`).** The first screen check found Illumina adapter
+constructs (P7 + index + PE adapter) inside the pan-genomes, e.g. PvP01 chr13:11,705, `Transfer.PvP01_00_22`:44,353,
+`Transfer.PvP01_00_4`:2,121. Adapter-dimer reads in raw fastq hit those "Pv-unique" k-mers, so Pf-only samples showed up to
+1.3% Pv. Fix, both now part of the build:
+- mask each content pan-genome with `bbduk.sh ref=artifacts k=21 mink=11 hdist=1 kmask=N` before `writeSortedKmers`. That
+  masked 3,011 bp in Pv and 164-335 bp in each other species;
+- add an `artifacts` background set (bbmap `adapters.fa`, `phix174_ill.ref.fa.gz`, `phix_adapters.fa`; 8.3k k-mers), so their
+  one-edit neighbours are dropped too.
+
+Only a few hundred k-mers per species changed (Pv 3,406,220 to 3,405,985).
+
+**Installed genomes masked too (2026-12-01).** A stricter rule than the DB build's: bbduk `k=21 hdist=1`, hits merged within 20 bp,
+kept if at least 30 bp and sharing an exact match of 20 bp or more with an adapter. Raw bbduk output would also mask ~70 kb of chance 21-mer hits in human.
+- `combinedGenomes/allPv`: 40 regions, 2,107 bp. `combinedGenomes/allPow`: 2 regions, 142 bp. Both host-filter genomes:
+  the same 42 regions. allPf, allPm, allPoc, allPk and human: none.
+- `plasmodiumRefGenomes` PvP01: 40 regions, the same as allPv. Pow222: 3 regions, 211 bp. Three PvP01 gene models run into
+  adapter sequence: PVP01_1400100, PVP01_0008990 (PIR) and PVP01_0009150.
+- All indexes were rebuilt and the bwa ones checked; READMEs, curation logs and md5s were updated. bwa-mem2 was not rebuilt.
+- Work area and the unmasked originals: njh `/tank/data/plasmodium/wgs_species_pan_genomes/adapter_masking/`.
+
+### A2. `plasmodium_species_screen.nf`
+
+Implemented 2026-12-02 (`plasmodium_species_screen.nf`, `modules/local/species_screen/main.nf`,
+`conf/params/species_screen.config`). Per sample: `seqtk sample -2 -s <seed>` on both mates
+(`--species_screen_read_pairs`, default 2M, 0 = all) → `FASTP_TRIM` → `SPECIES_SCREEN_COUNT`. The per-sample counts and
+mean trimmed read lengths are merged with `collectFile` (published as `species_screen_counts.tsv` and
+`species_screen_read_lengths.tsv`), so `SPECIES_SCREEN_CALL` stages two files however many samples there are, and
+writes `species_screen_species.tsv` and `species_screen_calls.tsv`. `--species_screen_db_dir` must hold
+`uniqueKmers.tsv.gz`, `breadthKmers_core.tsv.gz`, `matrix.tsv` and `genomeSizes.tsv`. Needs an elucidator image with the
+2026-12-02 programs. First run (njh `~/claude_scratch/speciesdb/nf_test`, 4 samples at 300k pairs, Nextflow 26.10, docker
+for subsample/fastp, the harness binary as `elucidator` for the screen): every task completed, mates stay paired, and the
+calls match the 1M-pair analysis (PA0339-CW Pow present/piled, QP0216-C Poc present, SRR25642560 Pow present/low_reads).
+Breadth depends on depth: pow ERR8666768's 0.22% Poc pile-up has breadth 0.67 at 300k pairs (trace) against 0.37 at 1M
+(localized), because fewer pile-up reads re-hit the same k-mers. Its call is below the share cut-off either way, but
+`localized` needs depth; keep the 2M default.
+
+1. **Random subsample.** `--species_screen_read_pairs` (default 2M; 0 means all), with a fixed seed and
+   the same draw applied to both mates (e.g. `seqtk sample -s <seed>`, or an elucidator
+   reservoir-sampling command). The whole file is still read, but that is I/O-bound and far faster
+   than mapping.
+   Then trim the subsample with fastp (poly-G, adapters) so `frac_of_total` and the subsample budget aren't spent on junk;
+   in the WGS preprocess, screen `FASTP_TRIM` output. Use the mean trimmed length to pick the matrix. Use the WGS
+   preprocess fastp settings unchanged: old low-quality runs (GA II era) lose most reads to quality trimming, and that is
+   accepted since the pipeline targets modern data.
+2. **Classify** each pair: `elucidator countingUniqKmersFromSetsBestSet --hardCountOff 2 --kmerTable
+   <db>/uniqueKmers.tsv.gz --breadthKmerTable <db>/breadthKmers_core.tsv.gz`. The breadth table (each species' core
+   k-mers, one orientation, set named by species; `make_breadth_table.py`) adds `breadthKmers, breadthHits,
+   breadthDistinct, breadthExpected, breadth` columns to the output; without it the output is unchanged.
+   `--kmerHitsOut` dumps every hit k-mer (set, canonical code, pairs) for diagnostics such as placing hits on a genome.
+   Cost on 1M pairs with 10 threads: 49 s / 10.4 GB without breadth, 70 s / 11.5 GB with it. The breadth table belongs
+   in the DB build (`build_plasmodium_species_db.nf` manifest).
+3. **Summarize** to `species_screen.tsv`, per sample × species:
+   - `reads`, raw share, corrected DNA share (`dnaFrac`, simulated matrix at the mean trimmed length), genome copies
+   - `breadth` = distinct core k-mers hit / K(1 − e^(−H/K)), for H core-k-mer hits over the species' K core k-mers.
+     Reads spread over the genome give about 1; reads piled on a few loci re-hit the same k-mers and give far less
+   - `genomeWideFrac` = `dnaFrac × min(1, breadth)`, the share carried by genome-wide reads
+4. **Call** (prototype `calls.py`, validated below). The primary species has the largest `dnaFrac`. Every other species
+   with `reads ≥ min_reads` (20) is:
+   - `present` if `genomeWideFrac ≥ --species_coinfection_min_frac` (default 0.005); flags `piled` (breadth < 0.6:
+     pile-ups on top of genome-wide reads) and `low_reads` (< 100 reads: can't rule out reads from another sample)
+   - `localized` if breadth < 0.6 and below the cut-off (cross-mapping onto a few loci)
+   - `trace` otherwise (genome-wide but too low to tell from carry-over or index hopping)
+
+   A sample is co-infected if any species is `present`. Writes `species_calls.tsv`, plus a run report. Organelle
+   k-mers are not used: ovale organelle k-mers gave a spurious Poc signal (see Validation).
+
+## Stage B: species registry
+
+`conf/params/plasmodium_species.config` (or `--plasmodium_species_table`) has one row per species:
+`species, pan_genome, final_ref, host1_genome, host1_contigs, host2_genome, host2_contigs, contig_prefix`.
+Every genome is available, and `species_calls.tsv` picks which ones are used.
+
+## Stage C: `wgs_preprocess_plasmodium.nf`
+
+### C1. Host depletion
+
+Today each species has its own host genome: masked human + that species' pan-genome + mycoplasma. The
+species half matters. Without it, parasite reads in regions similar to human are pulled to human. With
+it, the filter can be lenient and remove more human. There are two options for co-infections:
+
+- **(a) Primary species' host genome.** The minority species' reads in its own human cross-map regions
+  are lost, because those regions aren't masked and the minority genome isn't in the parasite half.
+  Measure how much is lost.
+- **(b) One host genome: human masked against the union of all species' masks, plus every species'
+  pan-genome.** It works the same for any species, but the index is bigger (about 3.1 Gb human +
+  roughly 200 Mb parasite, so the parasite part adds under 10%). The real speed cost is unknown, and
+  minimap2/bwa time may also change with more competing hits. **Benchmark**: same reads, both
+  genomes, wall time and kept/lost read sets, with the existing sweep scripts in
+  `elucidator/development/WGS/wgs_processing_developmental.qmd`.
+
+Mask BEDs that can be unioned (all on the same low-complexity-masked human, each work dir has
+`combined_union_mask.bed` and per-aligner `mosdepth*/p?_crossmap_regions_to_mask.bed`):
+- Pf T2T / GRCh38: `/tank/data/plasmodium/falciparum/wgs_processing_developmental_area/pf_on_human{,_GRCh38}_masking_work/`
+- Pv T2T / GRCh38: `/tank/data/plasmodium/vivax/wgs_processing_area/pv_on_human_masking_work/{T2T,GRCh38}/`
+- Pm, Poc, Pow, Pk T2T / GRCh38: `/tank/data/plasmodium/wgs_species_pan_genomes/human_masking_work/<sp>/{T2T,GRCh38}/`
+  (made 2026-11-29 by `scripts/build_human_crossmap_masks.sh` there; only the masks, no host fastas yet)
+
+T2T mask sizes: Pf 28.9 Mb (13 assemblies), Pv 209 kb (3), Pm 445 kb (1), Poc 320 kb (2), Pow 527 kb (2),
+Pk 827 kb (2). GRCh38 is within 10% of each.
+
+**The mask rule is not comparable across species.** A bin is masked when its depth *summed over the species'
+assemblies* is ≥ 10, so the bar falls as assemblies are added: about 0.8x per strain for Pf, 10x for Pm. With
+"any one assembly ≥ 10x" instead, Pf is 2.29 Mb, Pv 26 kb, Poc 133 kb, Pow 237 kb, Pk 295 kb, and Pm unchanged
+(`scripts/mask_threshold_compare.sh`, tables in that README). Option (a) can keep the summed rule, which the Pf
+host-filter tests validated. For option (b), the summed-rule union is almost all Pf mask, about 1% of human, so
+the benchmark should compare both rules.
+
+**Benchmark (2026-11-30, `/tank/data/plasmodium/wgs_species_pan_genomes/host_genome_benchmark/README.md`).**
+The production host1 chain was run on 1M simulated pairs per species and 1M real human pairs against six
+genomes: Pf, Pv and all-species, each with the summed and the single-assembly ("max") mask.
+- Option (a) removes 5-17% of any species that is not in the genome as human (38% of Pf on the Pv genome).
+  Option (b) removes ≤ 8 per million for every species.
+- Human pairs kept: all_max 0.66%, all_sum 0.85%, pf_max 0.64%, pf_sum 0.82% (production Pf: 0.81%).
+  The max rule keeps about 1,800 fewer human pairs per million and costs no parasite reads.
+- CPU time on human and own-species reads is the same. Option (b) is 5-20x cheaper on other species' reads,
+  because they no longer fall through to bwa. minimap2 memory is 11.7 GB vs 11.4 GB.
+- **Chosen (Nick, 2026-11-30): option (b) with the max rule (`all_max`).** Installed as T2T and GRCh38 versions in
+  njh `/tank/data/plasmodium/wgs_species_pan_genomes/host_genomes/` (`allPfPvPmPocPowPk_maxcrossmasked-{T2T-CHM13v2.0,GRCh38.p14}_mycoplasma.fasta`,
+  contigs files `{T2T-CHM13v2.0,GRCh38.p14}_human_myco_chroms.txt`; README there). Caveat: about 1,300 per million human pairs land
+  on parasite contigs, spread across species (Pf 455, Pm 266, Pk 223, Pow 217). The screen (C2) must treat these
+  as background before calling a minority species.
+- **Held-out Pf check** (same README): 34.9M pairs simulated from 43 Claessens PacBio assemblies, none of them in
+  allPf. Each assembly was split at N gaps, human pieces were screened out with the qmd bbsplit script, and pieces
+  of at least 20 kb were kept. Excluding human/mycoplasma stretches still left in the assemblies, the filter loses
+  34-51 pairs per million.
+  - var loses 0.036% (all_sum), 0.049% (pfprod), 0.052% (all_max), 0.055% (pf_sum) or 0.078% (pf_max).
+  - rifin and stevor each lose under 0.04%.
+  - The combined genome loses fewer held-out Pf reads than the Pf-only genome under the same rule.
+  - The max rule costs about 150 var pairs per million var pairs, for about 1,850 fewer human pairs kept per million.
+  - About half of the losses are pairs with one mate on Pf and one on human, removed by `--any_mate`.
+  - The production k15 index (`pfprod`) used about 2x the minimap2 CPU of the `-x sr` indexes on Pf reads.
+
+### C2. Screen
+
+Read `species_calls.tsv` (`--species_calls`), or run Stage A inline on the host-depleted reads.
+
+### C3. Species separation (`--wgs_separate_species auto|always|never`, default `auto`)
+
+1. bwa maps the reads to the combined pan-genome (contigs named with a species prefix).
+2. **Assign pairs by species-level uniqueness, not MAPQ.** MAPQ answers "is this the best place *in the
+   whole genome*?". A read from a multicopy gene or paralog family (var, rifin, stevor, rRNA,
+   duplicated genes) has MAPQ 0 even when every candidate location is in the same species. A MAPQ ≥ q
+   rule therefore drops those genes, which is the problem hit in the Pf/human filtering. Do this
+   instead:
+   - collect all alignments of the pair (`bwa mem -a`, or XA with a raised `-h` cap; the default `-h 5`
+     drops XA for reads with more hits, which are exactly the multicopy ones)
+   - group the hits by species and take each species' best pair score
+   - pair → species X if X's best score exceeds every other species' best score by ≥ Δ; `ambiguous` otherwise
+   - with `--species_ambiguous_to primary` (planned default), ambiguous pairs go to the primary species
+   - this is the same rule as the Pf/human filter ("doesn't match human", not "MAPQ high"), applied
+     across species. It needs a new elucidator command, or a mode for `BamFilterByChroms`
+3. Each species' reads are remapped to that species' `final_ref` with markdup, giving one BAM per
+   species plus a separation summary (pairs per species, ambiguous share and where it went).
+4. Δ and the default for ambiguous pairs come from the simulated mixtures (below). In particular,
+   check how many multicopy-gene reads end up ambiguous between species and whether that changes
+   when they are given to the primary.
+
+`wgs_preprocess_pf.nf` keeps working (later a `species = pf` wrapper), so the current Pf and Pv
+setups aren't affected.
+
+## Validation
+
+- **Simulated mixtures** from held-out isolates (DB built without them). Species pairs at 50/50,
+  90/10, 99/1 and 99.9/0.1, with 0%, 50% and 95% human. Measure estimated vs true fraction,
+  false-positive rate, separation accuracy and per-gene loss (multicopy families in particular).
+- **Negatives**: the 74 monoclonal Pv WGS samples (PRJEB89933), and Pf lab strains.
+- **Known positives**: `/tank/data/plasmodium/falciparum/pfdata/mix_species_infections`.
+- **Sorted-input check**: a coordinate-sorted fastq gives the same screen as its shuffled copy.
+
+**First screen check (2026-12-01, DB v2).** Used `countingUniqKmersFromSetsBestSet --hardCountOff 2` (a pair is called for
+a species if it has at least 2 hits there and no other species has 2 or more) on `uniqueKmers.tsv.gz`, with 1M random pairs per sample. It took
+30 s and 12 GB per sample on the Mac, mostly loading the text table into hash sets. There were 30 samples: 23 from
+`mix_species_infections` (picked from the 2022 mash screens, `*_screen_k31.tsv`), 4 Pf-only, and 3 PRJEB89933 monoclonal Pv.
+Work area: Mac scratchpad `screen_test/`, njh `~/claude_scratch/speciesdb/screen_test` (subsampled reads).
+- **Every mash-positive sample is detected**, with read shares that rank like the mash identities. Pv: 50-95% in strong
+  co-infections, 1.9-2.3% at mash identity 0.96. Pm: 26-71% strong, 0.9-3.0% weak.
+- **Poc and Pow are told apart**, which mash couldn't do. PF0810-C, PF0130-C and QP0216-C are Poc; QP0097-C, QP0111-C,
+  PE0401-C and PA0339-CW are Pow. The other ovale species gets 0.1-0.3% of the dominant one's reads (e.g. PF0810-C: Poc 95.1%,
+  Pow 0.29%), so a co-infection cut-off near 1% of Plasmodium reads (or a breadth check) is needed between them.
+- **Negatives are clean.** Monoclonal Pv: Pf at most 0.001%. Pf-only: other species at most 0.003% (DB v1 had up to 1.3% Pv
+  from adapter dimers, see A1 v2).
+- **Two 2021 notes were wrong.** QS0060-C (the Pk follow-up) and QS0153-C (the Po extraction) are both Pv mono-infections
+  (99.99% and 99.7% of Plasmodium reads), with no Pk or Po. QP0097-C has 0.48% Pm (mash Pm identity 0.923), which may be a real
+  third species; it needs a breadth check.
+- No sample had Pk, so Pk sensitivity is untested (needs a simulated mixture).
+- The screen command (A2) should load the binary `.kmers` arrays instead of the text table, and report core-k-mer breadth.
+
+**SRA single-species check (2026-12-01, DB v2).** 22 held-out public WGS runs labelled Pk, Pm, Poc or Pow
+(`/tank/data/plasmodium/species_screen_validation/sra_wgs`, 2 of the 24 picked couldn't be downloaded). Same screen, 1M
+random pairs each, run on njh (`~/claude_scratch/speciesdb/screen_test/sra`; about 2 min and 12 GB per sample). Shares are % of
+Plasmodium-assigned pairs.
+- **Pk: 5/5**, Pk 99.91-99.999%, other species at most 0.08%. This is the first Pk sensitivity data.
+- **Poc: 6/6 and Pow: 6/6** called correctly, but the other ovale species gets **0.05-2.1%** in every run (Poc runs: Pow
+  0.17-2.0%; Pow runs: Poc 0.05-2.1%). That is far higher than the 0.1-0.3% in the clinical set, and it shows up in both
+  directions in all 12 runs, so it's most likely a DB effect (k-mers unique against the two reference panels but shared by
+  other strains) rather than 12 co-infections. A percent cut-off can't separate this from a real minor ovale; it needs the
+  breadth check (spread across core k-mers / the genome) or a Poc/Pow-specific pass.
+- **Pm: 2/5 clean** (ERR4019159, ERR13604550, ≥99.99% Pm). The other three are mixed:
+  - ERR13604675: Poc 80.2%, Pm 18.2%, Pow 1.4%. Looks like a Poc+Pm co-infection (or a mislabel).
+  - ERR12119337: Pf 89.2%, Pm 10.8%. ERR12119369: Pf 98.9%, Pm 1.1%. Both are from PRJEB19807 (Sanger, HiSeq X) and look
+    like Pf infections with Pm, labelled by the Pm finding.
+- **LDH check of the ovale cross-signal (2026-12-01).** Poc and Pow LDH (951 bp, chr12) are identical within species
+  (PocGH01 = Poc221, Pow222 = PowCR01) and differ at 30 fixed SNPs with no indels. 613 Poc-only and 613 Pow-only LDH 31-mers
+  (in no other ovale, Pf, Pv, Pm or Pk genome; `~/claude_scratch/speciesdb/ovale_ldh/`) were counted in the full fastqs.
+  Labelled species: 3-686 LDH pairs per run. Other ovale: 1 read in SRR28462699 (Poc run) and 1 in SRR28462708 (Pow run), 0
+  in the other 10. Real co-infections at the genome-wide shares would give ~7 such reads in total; 2 seen (Poisson p ≈ 0.03).
+  So the 1-2% cross-signal is mostly not co-infection. LDH depth is uneven in some runs (ERR11644140: 9 pairs at ~90x mean,
+  likely sWGA).
+- **ERR13604675's "Poc" is odd.** It had 0 LDH hits of either ovale species despite 80% Poc genome-wide. Its Poc-assigned
+  reads are 97.4% identical to PocGH01 on average (37% at ≥99.5%; a true Poc run gives 99.5% and 84%), and they pile up on
+  PocGH01's unplaced `archived_contig_*` contigs and the mitochondrion (10 kb windows: median 1.9x, top windows 80-140x;
+  LDH 0.2x). So most of this signal comes from a few regions, not the whole Poc genome. Next check: whether the Poc DB set
+  leans on the archived contigs, and whether the cross-signal reads in the Pow runs land there too.
+- **The archived contigs are PIR territory.** PocGH01 is 38% unplaced (638 `archived_contig_*`, 12.7 Mb), and 82% of their
+  2,347 genes are PIR (1,929), most of the rest STP1, exported/PHIST and tryptophan-rich. 36% of the DB's Poc k-mers (core
+  too, so shared with Poc221) come only from these contigs, though only 6.8% lie inside PIR/STP1 gene bodies (Pow 3.3%); the
+  rest is the intergenic sequence around them. ERR13604675's top-coverage windows are all PIR, plus the mitochondrion.
+- **CDS-only DB (v3, `db_v3_cds`) doesn't fix it.** DB v2's species and core sets intersected with the CDS k-mers of each
+  species' annotated assemblies (Pf3D7; PvP01, PvPAM, PvW1; PmUG01; PocGH01, Poc221; Pow222, PowCR01; PkH; no gff for the other
+  Pf assemblies or MalayanPk1), so uniqueness is still judged against whole genomes (`make_cds_db.py`). It keeps 27-47% of
+  each set (Poc 594k, Pow 569k). Cross-ovale signal is unchanged (Pow runs: Poc 0.04-2.3%, v2 0.05-2.1%; Poc runs: Pow
+  0.14-2.4%, v2 0.17-2.0%), and ERR13604675 is still 76% Poc. Everything else holds: all clinical co-infections detected,
+  negatives ≤ 0.003%, Pk ≥ 99.9%. Species read shares shift between DBs (QP0097-C: Pf 47.6% → 62.6%, Pow 51.8% → 36.9%)
+  because the per-species k-mer density changes, so read share is not an abundance estimate without normalising by it.
+- **The cross-ovale reads come from unplaced multigene-family contigs, not co-infection.** Whole 1M-pair subsamples were
+  mapped (bwa) to PocGH01, Poc221, PowCR01 and Pow222. A read was called cross-species if it fits a minor-species reference at
+  ≥99% identity over ≥100 bp with an alignment score ≥10 above its best on the labelled species
+  (`~/claude_scratch/speciesdb/ovale_ldh/cross_reads.{sh,py}`). In two Pow runs and two Poc runs these reads made up 0.06-0.95%
+  of all reads, and **only 0-8 per run landed on the 14 placed chromosomes**. The rest were on unplaced contigs: PIR (and
+  Vir/Cir in PowCR01), STP1 and the sequence around them, or only on the second reference (Poc221/Pow222, mostly unplaced
+  `_Contig_` sequence). A real 1-2% co-infection would put most of its reads on the placed chromosomes. Each ovale reference
+  is 25-38% unplaced (8.5-12.7 Mb); PmUG01 and PvP01 have 4-5 Mb, PkH 0.4 Mb and Pf3D7 none.
+- **DB v4 (`db_v4_placed`): placed chromosomes minus multigene families fixes most of it.** DB v2's species and core sets
+  intersected with k-mers from the 14 placed chromosomes of each annotated reference (`placed_regions.py`,
+  `build_v4_placed.sh`, `make_subset_db.py` in `~/claude_scratch/speciesdb/real/`). Masked out: multigene-family genes ±1 kb
+  (PIR/Vir/Cir, STP1, var/PfEMP1, rifin, stevor, Pfmc-2TM, SURFIN, SICAvar/KIR, fam-l/fam-m, tryptophan-rich, PHIST) and each
+  chromosome end up to its first non-family gene. Poc221/Pow222 genes are labelled from their polypeptide `product=` and
+  `orthologous_to` links to PocGH01 (~600 family genes each on placed chromosomes; PocGH01/PowCR01 have 34/74, their PIRs
+  being unplaced). PvW1 is left out (its genes are all "unspecified product"), so Pv comes from PvP01 + PvPAM. Uniqueness is
+  still judged against whole genomes. Keeps 55-90% of each set (Poc 1.21M, Pow 1.27M, Pf 1.83M, Pv 2.35M, Pm 2.54M, Pk 1.94M);
+  the organelle k-mers drop out of the species sets (they stay as subsets).
+- **DB v3∩v4 (`db_v34_placed_cds`)**: v4 intersected with the CDS k-mers; 34-58% of v4 (Poc 435k, Pow 428k).
+- **Sweep, 52 subsamples, minor-ovale share in single-species SRA runs (v2 / v3 / v4 / v3∩v4, % of Plasmodium):**
+
+  | run | v2 | v3 | v4 | v3∩v4 |
+  |---|---|---|---|---|
+  | pow ERR8666768 | 2.06 | 2.29 | 0.21 | 0.04 |
+  | pow ERR17722951 | 1.81 | 1.57 | 0.22 | 0.10 |
+  | pow ERR17722908 | 1.14 | 1.20 | 0.17 | 0.06 |
+  | pow ERR12380539 | 0.95 | 0.87 | 0.07 | 0.03 |
+  | poc ERR11644140 | 2.05 | 2.41 | 1.16 | 0.32 |
+  | poc ERR17722869 | 1.25 | 0.90 | 0.22 | 0.05 |
+  | poc ERR8664931 | 0.99 | 1.29 | 0.31 | 0.18 |
+  | poc ERR1739852 | 0.17 | 0.14 | 0.01 | 0.01 |
+  | poc SRR25642560 (7k reads) | 1.50 | 1.20 | 1.12 | 0.81 |
+  | pow SRR25642587 (4k reads) | 2.14 | 1.88 | 1.00 | 1.17 |
+  | poc SRR28462699 | 0.21 | 0.15 | 0.20 | 0.13 |
+  | pow SRR28462708 | 0.05 | 0.04 | 0.05 | 0.03 |
+
+  The SRR284627xx pair (same study, 1 LDH read each of the other species) doesn't move with any DB, so it looks like real
+  carry-over between samples; SRR256425xx is also a same-study pair. Pk, Pv, Pf negatives and all clinical co-infections are
+  unchanged by v4 and v3∩v4. ERR13604675 goes Poc 80% → 53% (v4) → 48% (v3∩v4) of only 39k / 12k reads.
+- **Read loss in v4 is uneven, and that is the point.** Most samples lose 5-15% of assigned reads, but MDA (amplified)
+  libraries lose much more: poc ERR11644140 723k → 111k (v3∩v4 19.5k), ERR8664931 606k → 173k; hybrid-selection
+  SRR28462699 loses 1.5%. Amplification piles reads on unplaced/multigene sequence, which inflated v2 read counts. Adding the
+  organelle k-mers back into the v4 species sets (`db_v4o_placed_organelle`, 9 samples) recovers none of the MDA loss but
+  most of it for in-house PA0339-CW (503k → 769k) and QG0314-C (413k → 553k), i.e. high organelle copy number. It also brings
+  back PA0339-CW's Poc 0.008% → 0.22% in a Pf+Pow sample: the ovale organelle "unique" k-mers are not species-reliable. Keep
+  organelles out of the species sets and report them separately.
+- **Mixture read shares still depend on the DB.** v2 ≈ v4 and v3 ≈ v3∩v4, but CDS-only DBs shift shares toward Pf by 5-13
+  points (PV0327-C Pf 49.9 / 56.7 / 50.7 / 58.1; QP0097-C Pf 47.6 / 62.6 / 52.5 / 65.9). Abundance needs per-species
+  normalisation (e.g. assignment rate of simulated reads from each reference against the DB).
+- **Choice: v4 as the default DB.** Cross-ovale floor ≤ 0.3% for runs with ≥ 50k Plasmodium reads (ERR11644140, an MDA run, at
+  1.2%), with 2-5× the reads of v3∩v4, which matters for low-parasite samples. v3∩v4 is cleaner (≤ 0.2%) and could serve as a
+  confirmation pass for a minor-species call. A minor-species call still needs a threshold plus a breadth check (reads spread
+  across the placed chromosomes) rather than share alone.
+- **Simulated-read normalisation (2026-12-01, njh `~/claude_scratch/speciesdb/norm/`: `sim.sh`, `run_norm.sh`, `mix.py`,
+  `norm.py`, `eval_mix.py`).** Nuclear-only reads (randomreads, host-benchmark settings, 100/150/250 bp) from Pf: 43 Claessens
+  PacBio assemblies (human-screened pieces from the host benchmark, in neither allPf nor v4; 33 for the matrix, 10 kept for
+  the mixtures); Pv PvW1 and Pk MalayanPk1 (not v4 sources); Pm PmUG01; Poc PocGH01 + Poc221; Pow PowCR01 + Pow222.
+  `M[source][set]` = pairs assigned / pairs simulated (`out_<db>/matrix.tsv`). Correction: observed counts = Mᵀ n, NNLS for
+  n ≥ 0; genome copies = n / nuclear size (Pf ~23 Mb, Pk 25, Pv 29, Pm/Poc/Pow 33-36).
+  - Assignment rates, 150 bp: v4 Pf 0.89, Pk 0.91, Pm 0.85, Pv 0.82, Pow 0.67, Poc 0.63; v3∩v4 Pf 0.57, Pk 0.52, Pv 0.46,
+    Pm 0.41, Poc/Pow 0.30 (longer reads +1-3 points). The Pf/ovale rate ratio (1.4 in v4, 1.9 in v3∩v4) is why CDS-only DBs
+    inflate Pf shares. Per-assembly Pf rate (43 Claessens, v4): median 0.893, IQR 0.884-0.897; lowest WS10_C 0.71 (its
+    mycoplasma contamination).
+  - Simulated leakage between species is ≤ 1e-4 (Poc↔Pow), far below the 0.03-0.3% floor seen in real single-species
+    runs, so the minor-species floor must come from real data. Real human reads: 1 of 1M pairs assigned (v4), 0 (v3∩v4).
+  - 12 synthetic mixtures (300k parasite pairs, or 10-20k in 1M with real human reads; seed 11): corrected shares are within
+    0.5 points of truth on both DBs (e.g. Pm 60 / Pf 40: v3∩v4 raw 52.4 / 47.6 → 60.4 / 39.6; Pf 95 / Poc 4 / Pm 1: v4 raw
+    96.1 / 2.9 / 1.0 → 94.9 / 4.1 / 1.0; 1% Pow in 10k Poc pairs → 1.03%).
+  - **On real mixtures the correction narrows the v4 / v3∩v4 gap but doesn't close it** (Pf share: PV0327-C raw 50.7 vs 58.1
+    → corrected 48.5 vs 52.5; QP0097-C 52.5 vs 65.9 → 43.9 vs 47.8; PF0130-C 68.2 vs 79.1 → 58.6 vs 64.0; IGS-MWI-063sA 36.5 vs
+    59.0 → 35.6 vs 50.9). Single-species runs show why: the real v3∩v4/v4 read ratio matches simulation for Pv (0.99-1.05×)
+    and Pk (1.00-1.05×) but is 1.23-1.30× for Pf, i.e. real Pf coverage is depleted in AT-rich non-coding sequence relative to
+    uniform simulation; Pm and some ovale runs go the other way (0.72-0.84×). Simulation corrects k-mer density, not real
+    coverage bias.
+  - **Real-read calibration (`map_count.sh`, `sum_map.py`, `calib.py`; `calib_{single,scale,mixtures}.tsv`).** All 52
+    subsamples mapped with bwa mem to the combined T2T host1 genome (no MAPQ filter; a pair counts on read1's primary contig,
+    or its mate's). Real rate = pairs assigned to the species ÷ pairs bwa put on any parasite nuclear contig, in the 30
+    single-species runs. v4 real/sim: Pf 0.93-1.01 (4 runs), Pv 0.93-1.10 (5), Pk 0.92-0.97 (5), Pm 0.83 (2), and for ovale
+    runs with clean libraries 0.82-1.11 (ERR1739852, SRR28462699, SRR28462708, ERR12380539, MDA ERR8666768). v3∩v4 real/sim:
+    Pf 1.20-1.23, Pm 0.60-0.69, so CDS-only rates depend on coverage bias and v3∩v4 is not usable for abundance.
+  - Runs where the rate is not measurable: ERR177228xx/229xx (random library) have 25-60% of their bwa "parasite" pairs on
+    Pm, Pf and Pk contigs (poc ERR17722869: 253k Pm, 94k Pf, 19k Pk vs 136k Poc) yet ≤ 0.001% of their k-mer hits go to
+    those species, so bwa's denominator is polluted by sequence that carries no species k-mers; the k-mer screen is the more
+    robust of the two there. MDA ERR8664931 has 95% of parasite pairs on Poc but a rate of 0.35 (amplification piles reads
+    on sequence v4 excludes); MDA libraries can't be normalised this way.
+  - What the ERR177228xx/229xx off-species pairs are (`offsp.sh`, `gta_reads.py`, `motif_count.py`): (1) "Pf" is poly-G:
+    up to 91k pairs on `PfCD01_09-265-528`, 263 bp of telomere repeat around ~200 C's. (2) "Pm" is a C-free (GT/AT)n tandem
+    repeat whose mate is the complementary (CA/TA)n, piled at one or two loci (PmUG01_13 ~1,842 kb, PmUG01_06 ~709 kb,
+    PmUG01_05 ~1,193 kb) with MAPQ 0 and gapped alignments; its 30-mers are in no Plasmodium reference. Read1-is-repeat
+    pairs: ERR17722869 7.6%, 951 0.65%, 908 0.38%, other ovale runs 0.03-0.05%, in-house 0.01-0.04%. Looks like phi29
+    ab initio synthesis (sWGA/MDA), though ENA lists the study (PRJEB123828) as RANDOM. A mapping-based species split would
+    call it a Pm co-infection; the k-mer screen ignores it.
+  - fastp first (`fastp_test.sh`, `fastp_cmp.py`; the WGS preprocess settings): removes the poly-G (bwa Pf 94k → 1.6k) but
+    not the repeat (bwa Pm 253k → 243k; fastp's complexity score is high for dinucleotide repeats). v4 counts drop 1-2% and
+    the rate per bwa own-species pair moves ≤ 0.01. GA II run ERR1739852 (97% of bases < Q20, yet it assigns at the simulated
+    rate) keeps 514 of 1M pairs: `--cut_mean_quality 20` with a 2 bp window cuts almost every read below 50 bp.
+  - Against bwa shares of the minor species in 23 real mixtures: v4 + simulated matrix is closest (mean |diff| 0.96 points,
+    median 0.31, max 7.9 for IGS-MWI-063sA), then v4 + real-scaled matrix (1.44 / 0.31 / 8.3; the ovale scale is dragged
+    down by the runs above), v4 raw (1.65 / 0.43 / 11.3); v3∩v4 is worse in every form (raw 5.56 / 2.00 / 31.3).
+  - **Decision: correct v4 counts with the simulated matrix as is.** Clean real libraries assign within about ±10% of
+    simulation for every species (Pm about -17%), and a median scale picks up library artifacts. Report MDA / amplified
+    libraries' fractions as uncorrectable. bwa shares are a check, not truth (the human-on-parasite background and the
+    unplaced-contig ambiguity above).
+- Plasmodium share of all pairs ran from 0.7% to 98%. The two lowest (Pow SRR25642587 at 0.69%, Poc SRR25642560 at 1.29%,
+  about 7k and 13k pairs) were still called cleanly.
+- **Minor-species call rule (2026-12-02, njh `~/claude_scratch/speciesdb/breadth/`: `screen_hits.sh`, `breadth.py`,
+  `kmer_pos.py`, `calls.py`; `breadth.tsv`, `calls.tsv`).** The standalone `speciesKmerDb` got `--kmerHitsOut`
+  (counts unchanged). 100 screens: 52 real subsamples, the 12 synthetic mixtures, 36 spikes.
+  - Spikes into clean real single-species runs (simulated pairs, fraction of the run's bwa parasite pairs): Pow→Poc
+    SRR28462699, Poc→Pow SRR28462708, Pm→Pf QP0194-C, Pf→Pv ERR15861409, Pv→Pk ERR9751950 at 0.05-2%. Genome-wide spikes
+    have breadth 0.88-1.00 and are `present` from 0.5% (Pf→Pv 0.5% lands at 0.48%, `trace`); smaller ones are `trace`.
+    Single-locus spikes (3 kb or 20 kb of PowCR01_12, 3 kb of PmUG01_12, at 0.5% and 2%) have breadth 0.001-0.13 and are
+    all `localized`.
+  - Real ovale↔ovale cross-signal in single-species runs (0.17-1.1%: pow ERR8666768, ERR17722908/951, poc ERR11644140,
+    ERR8664931, pm ERR13604675's Pow) has breadth 0.11-0.54. Placed on the genome (`kmer_pos.py`, 100 kb bins), 54-96%
+    of its hits sit in five bins, mostly unplaced/archived contigs; real minor ovale (PE0401-C, QP0216-C) put ≤ 3.5% there.
+    All are `localized`.
+  - Genome-wide cross-signal in single-species runs stays ≤ 0.30% (QS0153-C Pf, pm ERR13604675 Pf, SRR28462699 Pow,
+    SRR28462708 Pf): `trace`. Hence the 0.5% default.
+  - Every in-house mixture is called (Pv+Pf, Po+Pf, Pm+Pf, 1.2-48%), and none of the Pf-only or Pv-only runs gets a minor
+    call. PA0339-CW's Pow is genome-wide (320 of ~1,000 bins) with pile-ups at PowCR01_07 ~1.0 Mb and PowCR01_14 ~2.2 Mb,
+    so breadth 0.36: `present, piled` at 4.5% genome-wide (12.5% corrected).
+  - At low parasite depth a share is a handful of reads: SRR25642587 (39 Poc pairs, 1.0%) and SRR25642560 (81 Pow pairs)
+    are `present, low_reads`, the same as the true 1% mixture m10 (69 pairs). Data can't separate these.
+  - Borderline: QP0097-C (Pow+Pf) has Pm at 0.48%, breadth 1.0 (`trace`); its 2021 mash Pm score was 0.92 against ~0.80
+    elsewhere, so it may be a real third species.
+  - Library-relative breadth (normalising by the primary species' own hit clumping) did not help: at minor-species hit
+    counts the primary's expectation is about 1.
+  - One of ~100 prototype screens with `--kmerHitsOut` died with heap corruption (`corrupted double-linked list`,
+    PA0339-CW); 16 reruns were identical and clean, and in the same hour a `gzip -t`-clean fastq gave a CRC error once.
+  - Ported into elucidator `countingUniqKmersFromSetsBestSet` (2026-12-02, uncommitted in the Mac checkout
+    `~/hathaway/external/build/elucidator/develop/elucidator`, installed on the Mac). Checked on njh in the standalone harness
+    (`~/claude_scratch/speciesdb/build_port`, `build_asan`; `breadth/verify_port.sh`): counts identical to the prototype
+    on 8 samples, breadth within 0.0006 (a k-mer and its reverse complement in one pair now count once), and 24
+    AddressSanitizer runs (8 samples × 3, with `--kmerHitsOut`) clean.
+
+## Implementation order
+
+1. ~~Rebuild allPm, allPoc, allPow and allPk with the human screen~~. Done 2026-11-29 and installed in
+   `/tank/data/genomes/combinedGenomes/{allPm,allPoc,allPow,allPk}` (README in each `info/`; build area
+   `/tank/data/plasmodium/wgs_species_pan_genomes/`). The old allPm/allPo/allPk are tarred beside them. The 2021
+   multi-species `allPf_allPk_allPm_allPo_allPv` and `allPf_allPm_allPo_allPv` are still stale.
+2. ~~Human cross-map masks for Pm, Poc, Pow and Pk~~ (done 2026-11-29, see C1). ~~Benchmark host-genome
+   options (a) vs (b)~~ (done 2026-11-30, see C1: option (b) with the max mask chosen; T2T and GRCh38
+   versions installed in `host_genomes/`, both bwa indexes verified).
+3. ~~Long-k-mer encoding in elucidator~~ (done 2026-12-01). ~~Species DB builder~~ (elucidator `writeSortedKmers` +
+   `buildSpeciesKmerDb`, first DB built 2026-12-01, see A1). ~~The Python DB steps as elucidator programs~~ (2026-12-02,
+   `kmerSetExp_speciesScreen.cpp`: `speciesKeepRegions`, `subsetSpeciesKmerDb`, `writeSpeciesKmerTables`,
+   `speciesAssignmentMatrix`, `speciesScreenCall`; outputs identical to the prototypes, see Validation). Still to do: wrap
+   it in `build_plasmodium_species_db.nf` (md5s in the manifest); bbduk masking and `randomreads.sh` stay external.
+   Methods write-up: Dropbox `.../Pf_Determine_Regions_Of_Interest/crossSpecies/2026_12_02/plasmodium_species_kmer_screen.qmd`.
+4. `plasmodium_species_screen.nf` (started 2026-12-02: subsample → `FASTP_TRIM` → screen with breadth → one
+   `speciesScreenCall`; v4 DB with `matrix.tsv` and `genomeSizes.tsv` at njh `~/claude_scratch/speciesdb/real/db_v4_placed`).
+5. The species-uniqueness pair assigner, then `wgs_preprocess_plasmodium.nf`.
