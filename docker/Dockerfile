@@ -63,9 +63,7 @@ ENV PATH="/opt/conda/bin:$PATH"
 RUN mkdir -p ~/.R && printf 'CXX11STD = -std=gnu++14\nCXX14STD = -std=gnu++14\n' > ~/.R/Makevars
 
 COPY install_packages.R /opt/install_packages.R
-# GITHUB_PAT (optional build secret) lifts install_github's 60/hr unauthenticated API limit; never stored in the image
-RUN --mount=type=secret,id=GITHUB_PAT,env=GITHUB_PAT \
-    mkdir -p /usr/local/lib/R/etc/ /usr/lib/R/etc/ && \
+RUN mkdir -p /usr/local/lib/R/etc/ /usr/lib/R/etc/ && \
     echo "options(repos = c(CRAN = 'https://cran.rstudio.com/'), \
       download.file.method = 'libcurl', Ncpus = ${CPU_COUNT})" \
       | tee /usr/local/lib/R/etc/Rprofile.site | tee /usr/lib/R/etc/Rprofile.site && \
@@ -92,7 +90,9 @@ RUN --mount=type=secret,id=GITHUB_PAT,env=GITHUB_PAT \
         install_cran(c( \
           'Seurat' \
         ), ncpus = ${CPU_COUNT})"
-    RUN Rscript -e " \
+# GITHUB_PAT (optional build secret) lifts install_github's 60/hr unauthenticated API limit; never stored in the image
+RUN --mount=type=secret,id=GITHUB_PAT,env=GITHUB_PAT \
+    Rscript -e " \
       if (!require('BiocManager', quietly=TRUE)) install.packages('BiocManager'); \
       BiocManager::install(version='3.23', ask=FALSE);" && \
     Rscript -e " \
