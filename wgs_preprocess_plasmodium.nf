@@ -33,8 +33,8 @@ main:
     if (!((params.wgs_separate_species as String) in ['auto', 'always', 'never'])) {
         error "--wgs_separate_species must be auto, always or never, not ${params.wgs_separate_species}"
     }
-    if (!((params.species_ambiguous_to as String) in ['primary', 'none'])) {
-        error "--species_ambiguous_to must be primary or none, not ${params.species_ambiguous_to}"
+    if (!((params.species_ambiguous_to as String) in ['most_abundant', 'primary', 'none'])) {
+        error "--species_ambiguous_to must be most_abundant, primary or none, not ${params.species_ambiguous_to}"
     }
 
     // species -> final reference

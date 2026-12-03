@@ -46,7 +46,7 @@ workflow RUN_WGS_PREPROCESS_PLASMODIUM {
     main:
 
     def separate_mode = params.wgs_separate_species as String
-    def ambiguous_to_primary = (params.species_ambiguous_to as String) == 'primary'
+    def ambiguous_to = params.species_ambiguous_to as String
 
     // publish dirs are strings: a Path held in a val is hashed by mtime, which publishing changes, so -resume would rerun
     def fastp_trim_info_dir = "${output_dir}/fastp_and_filter_info"
@@ -202,7 +202,7 @@ workflow RUN_WGS_PREPROCESS_PLASMODIUM {
         }
 
     separated = SPECIES_SEPARATE(
-        kept_calls.separate.map { sid, r1, r2, primary, _present -> tuple(sid, r1, r2, ambiguous_to_primary ? primary : '') },
+        kept_calls.separate.map { sid, r1, r2, primary, _present -> tuple(sid, r1, r2, ambiguous_to == 'most_abundant' ? 'mostAbundant' : ambiguous_to == 'primary' ? primary : '') },
         separation_genome_fasta_fnp,
         files("${separation_genome_fasta_fnp}.*"),
         separation_contig_labels_fnp,

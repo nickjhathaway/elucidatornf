@@ -314,12 +314,24 @@ species directory.
 Implemented as `SPECIES_SEPARATE`: `bwa mem -a -P -K 100000000` to the separation genome (Stage B), piped to a BAM in bwa's
 read-name order. `-P` is needed because a pair that bwa pairs gets only one record per mate even with `-a`, so the other
 species' alignments are lost and score 0; 64% of PA0339-CW's ovale-mito pairs were like that. `-K` makes the output
-independent of the thread count. Then `elucidator bamExp BamAssignPairsBySpecies --contigLabels <labels> --minScoreMargin 10 [--ambiguousTo <primary>]`.
+independent of the thread count. Then `elucidator bamExp BamAssignPairsBySpecies --contigLabels <labels> --minScoreMargin 10 --ambiguousTo mostAbundant`.
 A pair's score for a species is its two mates' best AS on that species' contigs added (an unaligned mate adds 0). Outputs
 `<sample>_sep_<species>_R{1,2}.fastq.gz` for every species plus `_ambiguous` and `_unmapped`, `_speciesAssignment.tsv`
-(unique, ambiguous added, written, share) and `_ambiguousSets.tsv` (tied species set, pairs, given to). Ambiguous pairs go
-to the primary only when it is one of the tied species. Only the primary and `present` species are mapped; localized and
-trace species' pairs stay in the separation fastqs (not published). Margin set from simulation (Validation).
+(unique, ambiguous added, written, share) and `_ambiguousSets.tsv` (tied species set, pairs, given to).
+- **Ambiguous pairs** (`--species_ambiguous_to`, 2026-12-03):
+  - `most_abundant` (default): each tied set goes to whichever of its species has the most unique pairs in the sample.
+    The assigner holds each set's pairs in a temporary file until the unique counts are known. A set where no species has
+    a unique pair stays ambiguous.
+  - `primary`: a tied pair goes to the primary only when the primary is in the tie. With a Pf primary, that left
+    PA0339-CW's ~30,900 Poc/Pow ties with no species and thinned its Pow mitochondrion.
+  - `none`: tied pairs are left out.
+  - With `most_abundant`, a minor Poc/Pow still loses the reads it shares with the major. Nick accepts that for now.
+- **Unmapped pairs** (no alignment in the separation genome) are left out of a co-infected sample's species BAMs (Nick,
+  2026-12-03). A single-species sample maps all its host-depleted reads as usual, unmapped ones included.
+  - In the 4-sample test the unmapped pairs were mostly reagent bacteria: Ralstonia, Burkholderia, Pseudomonas, Pandoraea.
+  - They also held a little Pf sub-telomeric sequence that isn't in `allPf`.
+- Only the primary and `present` species are mapped; localized and trace species' pairs stay in the separation fastqs (not
+  published). Margin set from simulation (Validation).
 
 1. bwa maps the reads to the combined pan-genome (contigs named with a species prefix).
 2. **Assign pairs by species-level uniqueness, not MAPQ.** MAPQ answers "is this the best place *in the
@@ -331,7 +343,7 @@ trace species' pairs stay in the separation fastqs (not published). Margin set f
      drops XA for reads with more hits, which are exactly the multicopy ones)
    - group the hits by species and take each species' best pair score
    - pair → species X if X's best score exceeds every other species' best score by ≥ Δ; `ambiguous` otherwise
-   - with `--species_ambiguous_to primary` (planned default), ambiguous pairs go to the primary species
+   - with `--species_ambiguous_to most_abundant` (default), ambiguous pairs go to the most abundant tied species
    - this is the same rule as the Pf/human filter ("doesn't match human", not "MAPQ high"), applied
      across species. It needs a new elucidator command, or a mode for `BamFilterByChroms`
 3. Each species' reads are remapped to that species' `final_ref` with markdup, giving one BAM per
