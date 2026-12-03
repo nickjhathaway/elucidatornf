@@ -283,6 +283,16 @@ genomes: Pf, Pv and all-species, each with the summed and the single-assembly ("
   contigs files `{T2T-CHM13v2.0,GRCh38.p14}_human_myco_chroms.txt`; README there). Caveat: about 1,300 per million human pairs land
   on parasite contigs, spread across species (Pf 455, Pm 266, Pk 223, Pow 217). The screen (C2) must treat these
   as background before calling a minority species.
+- **Reagent contaminants added (2026-12-03):** `.../wgs_species_pan_genomes/host_genomes_contam/` holds the same genomes
+  plus 25 reagent/kit contaminant bacteria (`/tank/data/genomes/reagent_contaminants/`, 140 Mb).
+  - The contaminant contigs are labelled `contam`. Contigs files: `{T2T-CHM13v2.0,GRCh38.p14}_human_myco_contam_chroms.txt`.
+  - Built by `scripts/build_host_genome_contam.sh`, with indexes built on local disk and moved. README there.
+  - The contaminants were chosen from the unmapped pairs of the 4-sample test, which were mostly Ralstonia, Burkholderia,
+    Pseudomonas and Pandoraea, plus the usual kit-contaminant genera.
+  - Simulated parasite reads, organelles included, didn't go to any contaminant.
+  - On the 4 test samples, pairs left unmapped after separation fell 37% (PA0339-CW) and 51% (QP0216-C). Pf lost 21-29
+    pairs of ~780k, which were bacterial pairs and Pf/bacterium chimeras. PA0339-CW's trace "Pk" (23 pairs) was
+    bacterial.
 - **Held-out Pf check** (same README): 34.9M pairs simulated from 43 Claessens PacBio assemblies, none of them in
   allPf. Each assembly was split at N gaps, human pieces were screened out with the qmd bbsplit script, and pieces
   of at least 20 kb were kept. Excluding human/mycoplasma stretches still left in the assemblies, the filter loses
