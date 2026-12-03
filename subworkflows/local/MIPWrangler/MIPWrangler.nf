@@ -130,6 +130,13 @@ workflow MIPWRANGLER {
     if (params.mipwrangler_families_per_batch as int < 1) {
         errors << "--mipwrangler_families_per_batch should be at least 1"
     }
+    def overlap_error = params.mipwrangler_overlap_error_allowed.toString()
+    if (!overlap_error.isDouble() || overlap_error.toDouble() < 0 || overlap_error.toDouble() >= 1) {
+        errors << "--mipwrangler_overlap_error_allowed should be a fraction at least 0 and below 1: '${overlap_error}'"
+    }
+    if (!(params.mipwrangler_min_barcode_cutoff.toString() ==~ /[0-9]+/)) {
+        errors << "--mipwrangler_min_barcode_cutoff should be a whole number: '${params.mipwrangler_min_barcode_cutoff}'"
+    }
     if (!errors.isEmpty()) {
         error """
 Input validation failed in subworkflow MIPWRANGLER:
