@@ -83,3 +83,34 @@ process SPECIES_SCREEN_CALL {
       --outPrefix species_screen
     """
 }
+
+
+// one sample's calls, so a sample's downstream steps don't wait for every other sample's screen
+process SPECIES_SCREEN_CALL_SAMPLE {
+
+    tag "${sample_id}_species_screen_call"
+    label 'process_single'
+
+    input:
+    tuple val(sample_id), path(counts), path(read_length)
+    path(db_dir)
+
+    output:
+    tuple val(sample_id), path("${sample_id}.species_screen_species.tsv"), emit: species
+    tuple val(sample_id), path("${sample_id}.species_screen_calls.tsv"), emit: calls
+
+    script:
+    """
+    { printf "sample\\treadLength\\n"; cat ${read_length}; } > read_lengths.tsv
+    elucidator speciesScreenCall \\
+      --tabs ${counts} \\
+      --readLengths read_lengths.tsv \\
+      --matrix ${db_dir}/matrix.tsv \\
+      --genomeSizes ${db_dir}/genomeSizes.tsv \\
+      --minReads ${params.species_screen_min_reads} \\
+      --minBreadth ${params.species_screen_min_breadth} \\
+      --minFrac ${params.species_coinfection_min_frac} \\
+      --confidentReads ${params.species_screen_confident_reads} \\
+      --outPrefix ${sample_id}.species_screen
+    """
+}

@@ -113,7 +113,7 @@ Memory at k=31:
   when threaded, done once per release.
 - **Screen database.** After s=10 sampling the six species' unique k-mers are about 18M, or about 145 MB.
 
-**Builder** (done 2026-12-01, elucidator `kmerSetExp`, uncommitted):
+**Builder** (done 2026-12-01, elucidator `kmerSetExp`):
 - `writeSortedKmers --fasta <f> --out <f>.kmers --kmerLength 31` writes a fasta's sorted, unique canonical codes as a binary
   file (`NJHSKMR1` header: k, flags, count, then `uint64` codes) plus `<out>.json`. T2T: 1:55, 25.5 GB RSS, 2.512G k-mers.
 - `buildSpeciesKmerDb --sets sets.tsv --backgroundSets human --sampleEvery 10` reads rows of `set, role, name, kmers`.
@@ -174,10 +174,13 @@ Implemented 2026-12-02 (`plasmodium_species_screen.nf`, `modules/local/species_s
 mean trimmed read lengths are merged with `collectFile` (published as `species_screen_counts.tsv` and
 `species_screen_read_lengths.tsv`), so `SPECIES_SCREEN_CALL` stages two files however many samples there are, and
 writes `species_screen_species.tsv` and `species_screen_calls.tsv`. `--species_screen_db_dir` must hold
-`uniqueKmers.tsv.gz`, `breadthKmers_core.tsv.gz`, `matrix.tsv` and `genomeSizes.tsv`. Needs an elucidator image with the
-2026-12-02 programs. First run (njh `~/claude_scratch/speciesdb/nf_test`, 4 samples at 300k pairs, Nextflow 26.10, docker
-for subsample/fastp, the harness binary as `elucidator` for the screen): every task completed, mates stay paired, and the
+`uniqueKmers.tsv.gz`, `breadthKmers_core.tsv.gz`, `matrix.tsv` and `genomeSizes.tsv`. The v4 DB is installed on njh at
+`/tank/data/plasmodium/wgs_species_pan_genomes/species_kmer_db/v4_placed` (README, build scripts and the v2 parent beside it).
+The screen steps need an elucidator with the 2026-12-02 programs (njh's global install has them; the image doesn't yet).
+First run (njh `~/claude_scratch/speciesdb/nf_test`, 4 samples at 300k pairs, Nextflow 26.10, docker
+for subsample/fastp, the screen on the host's elucidator): every task completed, mates stay paired, and the
 calls match the 1M-pair analysis (PA0339-CW Pow present/piled, QP0216-C Poc present, SRR25642560 Pow present/low_reads).
+Rerun on njh's rebuilt global elucidator (2026-12-03): all four tables identical.
 Breadth depends on depth: pow ERR8666768's 0.22% Poc pile-up has breadth 0.67 at 300k pairs (trace) against 0.37 at 1M
 (localized), because fewer pile-up reads re-hit the same k-mers. Its call is below the share cut-off either way, but
 `localized` needs depth; keep the 2M default.
@@ -214,9 +217,22 @@ Breadth depends on depth: pow ERR8666768's 0.22% Poc pile-up has breadth 0.67 at
 
 ## Stage B: species registry
 
-`conf/params/plasmodium_species.config` (or `--plasmodium_species_table`) has one row per species:
-`species, pan_genome, final_ref, host1_genome, host1_contigs, host2_genome, host2_contigs, contig_prefix`.
-Every genome is available, and `species_calls.tsv` picks which ones are used.
+Implemented 2026-12-03, simpler than first planned. The combined host genomes (C1) serve every species, and the contig →
+species labels replace a contig prefix, so only the final reference is per species:
+- `--plasmodium_species_table`: tab separated, header `species	final_genome_fasta`. On njh:
+  `/tank/data/plasmodium/wgs_species_pan_genomes/plasmodium_species_final_refs.tsv` (Pf3D7, PvP01, PmUG01, Poc221,
+  Pow222, PkH from `plasmodiumRefGenomes`; Nick chose Poc221/Pow222 over PocGH01/PowCR01 for the ovales).
+- `--species_separation_genome_fasta_fnp` / `--species_separation_contig_labels_fnp`: the separation genome and its labels.
+  On njh: `.../wgs_species_pan_genomes/separation_genome/` (v2, 2026-12-03: `allPfPvPmPocPowPk.fasta`, 26,798 contigs,
+  228 Mb; `scripts/build_separation_genome.sh` + `rotate_pad_organelles.py`; bwa index verified; README there).
+  - Nuclear: the parasite half of the combined host1 genome, with the same contigs and masking.
+  - Organelles: one mitochondrion and one apicoplast per species, from the final refs. Each is rotated to Pf3D7's start and
+    strand and padded with its own first 300 bp, so reads across an assembly's cut point align in full.
+  - All pan-genome `_MIT`/`_API` contigs and blocks are dropped, along with other organelle-like contigs (MalayanPk1
+    MF373419/MF373420 pieces; `Pow222_Contig_501`, a Pm mitochondrion fragment in Pow222).
+  - v1, the host1 parasite half as it was, is in `separation_genome_v1/`. Its only Pow mitochondrion was PowCR01_MIT, which
+    has 13 mismatches, a 4 bp insertion and 1 bp and 123 bp deletions vs Pow222/PowML03. That sent Pow mito reads to Poc.
+- Params: `conf/params/wgs_plasmodium.config`.
 
 ## Stage C: `wgs_preprocess_plasmodium.nf`
 
@@ -280,9 +296,30 @@ genomes: Pf, Pv and all-species, each with the summed and the single-assembly ("
 
 ### C2. Screen
 
-Read `species_calls.tsv` (`--species_calls`), or run Stage A inline on the host-depleted reads.
+Read `species_screen_calls.tsv` (`--species_calls`), or run Stage A inline on the host-depleted reads (implemented:
+subsample → `SPECIES_SCREEN_COUNT` → `SPECIES_SCREEN_CALL_SAMPLE`, one call per sample so a sample's separation doesn't wait
+for the rest; all samples' tables are also merged into `<outdir>/species_screen/`). The host-depleted reads are already
+trimmed, so the screen skips fastp, and 2M pairs of them carry far more parasite than 2M raw pairs.
+
+**Implemented 2026-12-03** (`wgs_preprocess_plasmodium.nf`, `subworkflows/local/WGS/run_wgs_preprocess_plasmodium.nf`,
+`modules/local/species_separation/main.nf`): fastp → the wgs_preprocess_pf host chain (normally on the combined T2T / GRCh38
+host genomes) → screen → separation → each called species' pairs mapped to its final reference with markdup, published as
+`<outdir>/<species>/<sample>.sorted.bam` (`SPECIES_MAP_BWA_MARKDUP` carries the species; read group SM stays the sample).
+Separation tables: `<outdir>/species_separation/`; per species summaries: `<outdir>/fastp_and_filter_info/<species>/`.
+Samples with primary `none` or no call are skipped with a warning. `--wgs_skip_existing` skips a sample with a BAM under any
+species directory.
 
 ### C3. Species separation (`--wgs_separate_species auto|always|never`, default `auto`)
+
+Implemented as `SPECIES_SEPARATE`: `bwa mem -a -P -K 100000000` to the separation genome (Stage B), piped to a BAM in bwa's
+read-name order. `-P` is needed because a pair that bwa pairs gets only one record per mate even with `-a`, so the other
+species' alignments are lost and score 0; 64% of PA0339-CW's ovale-mito pairs were like that. `-K` makes the output
+independent of the thread count. Then `elucidator bamExp BamAssignPairsBySpecies --contigLabels <labels> --minScoreMargin 10 [--ambiguousTo <primary>]`.
+A pair's score for a species is its two mates' best AS on that species' contigs added (an unaligned mate adds 0). Outputs
+`<sample>_sep_<species>_R{1,2}.fastq.gz` for every species plus `_ambiguous` and `_unmapped`, `_speciesAssignment.tsv`
+(unique, ambiguous added, written, share) and `_ambiguousSets.tsv` (tied species set, pairs, given to). Ambiguous pairs go
+to the primary only when it is one of the tied species. Only the primary and `present` species are mapped; localized and
+trace species' pairs stay in the separation fastqs (not published). Margin set from simulation (Validation).
 
 1. bwa maps the reads to the combined pan-genome (contigs named with a species prefix).
 2. **Assign pairs by species-level uniqueness, not MAPQ.** MAPQ answers "is this the best place *in the
@@ -499,11 +536,50 @@ Plasmodium-assigned pairs.
     counts the primary's expectation is about 1.
   - One of ~100 prototype screens with `--kmerHitsOut` died with heap corruption (`corrupted double-linked list`,
     PA0339-CW); 16 reruns were identical and clean, and in the same hour a `gzip -t`-clean fastq gave a CRC error once.
-  - Ported into elucidator `countingUniqKmersFromSetsBestSet` (2026-12-02, uncommitted in the Mac checkout
-    `~/hathaway/external/build/elucidator/develop/elucidator`, installed on the Mac). Checked on njh in the standalone harness
+  - Ported into elucidator `countingUniqKmersFromSetsBestSet` (2026-12-02, committed; installed on the Mac and njh). Checked on njh in the standalone harness
     (`~/claude_scratch/speciesdb/build_port`, `build_asan`; `breadth/verify_port.sh`): counts identical to the prototype
     on 8 samples, breadth within 0.0006 (a k-mer and its reverse complement in one pair now count once), and 24
     AddressSanitizer runs (8 samples × 3, with `--kmerHitsOut`) clean.
+
+- **Production depth (2026-12-03, njh `~/claude_scratch/speciesdb/nf_val2m`).** `plasmodium_species_screen.nf` at the 2M-pair
+  default on the full fastqs of the 52 real samples above (30 local, 22 held-out SRA), v4 DB from its installed location,
+  against the 1M-pair untrimmed call analysis (`breadth/calls.tsv`; `compare_2m.py`):
+  - The primary species is the same in all 52 samples, and so are all 26 `present` calls (same species; shares within
+    0.5 points, except pm_ERR13604675's Pm, 38% → 42%).
+  - Only 10 minor species with 25-244 reads changed among trace, localized and absent (e.g. PA0339-CW Poc localized →
+    trace, pk_SRR2221468 Pv trace → localized). SRR25642560's Pow drops the `low_reads` flag (130 pairs at 2M, 81 at 1M).
+- **Pair assigner margin (2026-12-03, njh `~/claude_scratch/speciesdb/assign_eval`: `eval_assign.sh`, `sweep_margin.py`).**
+  `bwa mem -a` to the separation genome, then `BamAssignPairsBySpecies --writeDetails`, swept over `--minScoreMargin` 1-40.
+  Sets: 100k simulated 150 bp pairs from each species' reference (Pf3D7, PvP01, PmUG01, PocGH01, PowCR01, PkH; all in the
+  pan-genomes), split by where read 1 starts (core = inside the v4 keep regions; family_or_end; other = unplaced and
+  organelle contigs), and 50k held-out pairs per species from the matrix simulation (Pf: 33 Claessens PacBio assemblies,
+  Pv PvW1, Pk MalayanPk1).
+  - Correct at margin 10: own 99.90-100%, held-out 99.76-99.998%. Wrong species: own ≤ 0.09%, held-out ≤ 0.12%, and the
+    margin barely changes it (held-out Pf 0.080% at 1, 0.070% at 10, 0.062% at 40). Most wrong pairs are Poc ↔ Pow on
+    unplaced contigs (own Poc 88 of 100k to Pow, Pow 71 to Poc; held-out 57 and 53 of 50k), and held-out Pf/Pv → Pk (36, 30).
+  - Multigene-family and chromosome-end pairs: 0 wrong and 0 ambiguous at every margin up to 30 in every species, since their
+    best hits all sit in their own species. The MAPQ problem doesn't arise.
+  - Ambiguous pairs grow with the margin (held-out Poc 0.016% at 10, 0.158% at 40) and are nearly always tied with the true
+    species, so giving them to the primary is right for the primary's own reads.
+  - Default kept at 10 (two mismatches over the pair).
+  - **Rerun with `-P -K` and the v2 separation genome** (`eval_assign_v2.sh`, outputs `out_P_v1`, `out_P_v2`;
+    `compare_sweeps.py`).
+    - At margin 10, wrong drops to own ≤ 0.005% and held-out ≤ 0.072% (Poc 0.118 → 0.072%, Pow 0.102 → 0.036%,
+      Pf 0.070 → 0.026%, Pv 0.068 → 0.036%).
+    - Ambiguous rises to ≤ 0.37% (held-out Poc/Pow), nearly all tied with the true species. Nuclear numbers are the same on
+      v1 and v2.
+    - Margin kept at 10. Above it, ambiguous Poc/Pow grows fast (1.2% at 20, 5.8% at 40) for little drop in wrong.
+  - **PA0339-CW ovale mitochondrion** (Pf + Pow; 70,803 pairs whose primary hit was an ovale mito).
+    - v1 without `-P`: 12,773 pairs went to Poc in the pipeline, and 6,630 when the same pairs were remapped alone.
+    - v2 with `-P`: 41,825 Pow, 28,973 ambiguous, 2 Poc, 3 Pf, so 99.99% Pow with `--ambiguousTo pow`. The Poc and Pow
+      mitochondria are 98.6-98.8% identical, so ~40% of ovale mito pairs are honestly ambiguous.
+  - **Ovale apicoplast artifact.** Poc221_API's first inverted-repeat copy (24,012-28,815) is 99.9% identical to Pow222_API's
+    (23,998-28,802).
+    - Both are only 93-95% to their own second copy, to PocGH01 and to PowML03, and match nothing else in the collection.
+      It is probably an assembly artifact shared by the two Higgins 2024 assemblies.
+    - Reads on it are ambiguous between Poc and Pow, so it does no harm.
+    - Poc221 also lacks ~460 bp of IR that PocGH01 has (PocGH01_API 24,892-25,355). Poc reads from there go to Pow: 3 of
+      115 simulated PocGH01 organelle pairs.
 
 ## Implementation order
 
@@ -520,6 +596,10 @@ Plasmodium-assigned pairs.
    `speciesAssignmentMatrix`, `speciesScreenCall`; outputs identical to the prototypes, see Validation). Still to do: wrap
    it in `build_plasmodium_species_db.nf` (md5s in the manifest); bbduk masking and `randomreads.sh` stay external.
    Methods write-up: Dropbox `.../Pf_Determine_Regions_Of_Interest/crossSpecies/2026_12_02/plasmodium_species_kmer_screen.qmd`.
-4. `plasmodium_species_screen.nf` (started 2026-12-02: subsample → `FASTP_TRIM` → screen with breadth → one
-   `speciesScreenCall`; v4 DB with `matrix.tsv` and `genomeSizes.tsv` at njh `~/claude_scratch/speciesdb/real/db_v4_placed`).
-5. The species-uniqueness pair assigner, then `wgs_preprocess_plasmodium.nf`.
+4. ~~`plasmodium_species_screen.nf`~~ (2026-12-02: subsample → `FASTP_TRIM` → screen with breadth → one
+   `speciesScreenCall`). v4 DB installed 2026-12-03 at njh
+   `/tank/data/plasmodium/wgs_species_pan_genomes/species_kmer_db/v4_placed`.
+5. ~~The species-uniqueness pair assigner~~ (elucidator `bamExp BamAssignPairsBySpecies`, 2026-12-03, margin evaluated, see
+   Validation), ~~species table and separation genome~~ (Stage B), ~~`wgs_preprocess_plasmodium.nf`~~ (2026-12-03, see C2/C3).
+   Still to do: simulated-mixture check of the whole pipeline (abundance after separation vs truth); a `species = pf`
+   wrapper for `wgs_preprocess_pf.nf`.
