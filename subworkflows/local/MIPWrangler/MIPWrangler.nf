@@ -64,7 +64,7 @@ def fastqsByReadLength(fastqs) {
 
 workflow MIPWRANGLER {
     take:
-    input_fastq_dir_raw // directory with the <sample>_..._R1_..fastq.gz/_R2_ files
+    input_fastq_dir_raw // directory with the <sample>_..._R1_..fastq.gz/_R2_ (or <sample>_1.fastq.gz/_2) files
     mip_arms_fnp_raw // the mip arms file, or several separated by commas (combined panels)
     meta_fnp_raw // optional sample meta, params.empty_file_fnp when not given
     output_dir_raw
@@ -100,9 +100,9 @@ workflow MIPWRANGLER {
         if (fastqs.isEmpty()) {
             errors << "no .fastq.gz files in --input_fastq_dir '${input_fastq_dir_raw}'"
         }
-        def unpaired = fastqs.findAll { fq -> !(fq.name ==~ /.*_R[12]_.*\.fastq\.gz/) }
+        def unpaired = fastqs.findAll { fq -> !(fq.name ==~ /.*_R[12]_.*\.fastq\.gz/ || fq.name ==~ /.*_[12]\.fastq\.gz/) }
         if (unpaired) {
-            errors << "fastq names need _R1_ / _R2_ (e.g. <sample>_S1_R1_001.fastq.gz), these don't: ${unpaired.collect { fq -> fq.name }.take(5).join(', ')}${unpaired.size() > 5 ? ' ...' : ''}"
+            errors << "fastq names need _R1_ / _R2_ (e.g. <sample>_S1_R1_001.fastq.gz) or to end in _1 / _2 (e.g. <sample>_1.fastq.gz), these don't: ${unpaired.collect { fq -> fq.name }.take(5).join(', ')}${unpaired.size() > 5 ? ' ...' : ''}"
         }
     }
     def split_read_length = params.mipwrangler_split_read_length
