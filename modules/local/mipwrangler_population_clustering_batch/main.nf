@@ -21,7 +21,12 @@ process MIPWRANGLER_POPULATION_CLUSTERING_BATCH {
     def extra_args = task.ext.args ?: ''
     def contam_arg = params.mipwrangler_no_contam_correction.toString().toBoolean() ? '--noContamCorrection' : ''
     def clustering_arg = params.mipwrangler_clustering_args ? "--clusteringArgs='${params.mipwrangler_clustering_args}'" : ''
-    def pop_clustering_arg = params.mipwrangler_pop_clustering_args ? "--popClusteringArgs='${params.mipwrangler_pop_clustering_args}'" : ''
+    // --mipwrangler_min_barcode_cutoff unless the population clustering arguments already set it
+    def pop_args = (params.mipwrangler_pop_clustering_args ?: '').toString()
+    if (!(pop_args =~ /(^|\s)(--minimumBarcodeCutOff|-cutoff|--cutoff)(\s|=|$)/)) {
+        pop_args = "--minimumBarcodeCutOff ${params.mipwrangler_min_barcode_cutoff} ${pop_args}".trim()
+    }
+    def pop_clustering_arg = "--popClusteringArgs='${pop_args}'"
     """
     printf '%s\\n' ${families.join(' ')} > ${batch_name}_families.txt
     meta_arg=""

@@ -30,6 +30,8 @@ process MIPWRANGLER_PROCESS_SAMPLE {
     if (task.memory && held_fraction > 0 && !all_args.contains('--maxHeldMemoryGb')) {
         held_arg = "--maxHeldMemoryGb ${String.format('%.3f', Math.max(0.001d, task.memory.toMega() / 1024.0d * held_fraction))}"
     }
+    // --mipwrangler_overlap_error_allowed unless the arguments already set it
+    def overlap_arg = all_args.contains('--overLapErrorAllowed') ? '' : "--overLapErrorAllowed ${params.mipwrangler_overlap_error_allowed}"
     def cluster_arg = ''
     if (params.mipwrangler_no_contam_correction.toString().toBoolean()) {
         cluster_arg = '--clusterSamples'
@@ -47,6 +49,6 @@ process MIPWRANGLER_PROCESS_SAMPLE {
         --wiggleRoom ${params.mipwrangler_wiggle_room} \\
         --minCaptureLength ${params.mipwrangler_min_capture_length} \\
         --splitReadLength ${split_read_length} ${split_cuts_arg} \\
-        ${held_arg} ${cluster_arg} ${params.mipwrangler_process_sample_args} ${extra_args}
+        ${overlap_arg} ${held_arg} ${cluster_arg} ${params.mipwrangler_process_sample_args} ${extra_args}
     """
 }
