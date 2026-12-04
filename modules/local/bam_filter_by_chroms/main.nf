@@ -5,7 +5,8 @@ process BAM_FILTER_BY_CHROMS {
     label 'process_single'
 
     input:
-    tuple val(sample_id), val(filter_name), path(bam), path(bam_bai), path(host_chroms), val(write_unmapped_sep)
+    // bam: any order that keeps a read's mates near each other (aligner output order); not indexed
+    tuple val(sample_id), val(filter_name), path(bam), path(host_chroms), val(write_unmapped_sep)
 
     output:
     tuple val(sample_id),

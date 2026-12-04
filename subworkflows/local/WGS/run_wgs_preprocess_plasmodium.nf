@@ -19,9 +19,14 @@ include { BAM_FILTER_BY_CHROMS as HOST1_MINIMAP2_BAM_FILTER_BY_CHROMS } from '..
 include { BAM_FILTER_BY_CHROMS as HOST1_BWA_BAM_FILTER_BY_CHROMS } from '../../../modules/local/bam_filter_by_chroms'
 include { BAM_FILTER_BY_CHROMS as HOST2_MINIMAP2_BAM_FILTER_BY_CHROMS } from '../../../modules/local/bam_filter_by_chroms'
 include { BAM_FILTER_BY_CHROMS as HOST2_BWA_BAM_FILTER_BY_CHROMS } from '../../../modules/local/bam_filter_by_chroms'
+include { MAP_MINIMAP2 as CONTAM_FILT_MAP_MINIMAP2 } from '../../../modules/local/map_minimap2'
+include { BAM_FILTER_BY_CHROMS as CONTAM_MINIMAP2_BAM_FILTER_BY_CHROMS } from '../../../modules/local/bam_filter_by_chroms'
+include { MAP_BWA as CONTAM_FILT_MAP_BWA } from '../../../modules/local/map_bwa'
+include { BAM_FILTER_BY_CHROMS as CONTAM_BWA_BAM_FILTER_BY_CHROMS } from '../../../modules/local/bam_filter_by_chroms'
 
 include { COMBINE_KEPT_FILTERED_FASTQS } from '../../../modules/local/combine_kept_filtered_fastqs'
 include { COMBINE_KEPT_FILTERED_COUNTS } from '../../../modules/local/combine_kept_filtered_fastqs'
+include { COMBINE_KEPT_FASTQ_PAIRS as COMBINE_CONTAM_KEPT_FASTQS } from '../../../modules/local/combine_kept_filtered_fastqs'
 
 include { SPECIES_SCREEN_SUBSAMPLE; SPECIES_SCREEN_COUNT; SPECIES_SCREEN_CALL_SAMPLE } from '../../../modules/local/species_screen'
 include { SPECIES_SEPARATE } from '../../../modules/local/species_separation'
@@ -42,6 +47,8 @@ workflow RUN_WGS_PREPROCESS_PLASMODIUM {
     separation_genome_fasta_fnp
     separation_contig_labels_fnp
     species_screen_db_dir
+    contam_filter_genome_fasta_fnp  // parasites + reagent contaminants + mycoplasma, or NO_CONTAM_FILTER to skip
+    contam_filter_contigs_fnp       // its contaminant/mycoplasma contigs
 
     main:
 
@@ -92,29 +99,29 @@ workflow RUN_WGS_PREPROCESS_PLASMODIUM {
     host1_minimap2_out = HOST1_FILT_MAP_MINIMAP2(trimmed_ch.map { sid, r1_trim, r2_trim, _json ->
         tuple(sid, host1_mmi_path, r1_trim, r2_trim)
     })
-    host1_minimap2_filter_out = HOST1_MINIMAP2_BAM_FILTER_BY_CHROMS(host1_minimap2_out.map { sid, bam_fnp, bam_bai_fnp ->
-        tuple(sid, "host1_minimap2_filt", bam_fnp, bam_bai_fnp, wgs_host1_filter_contigs_fnp, true)
+    host1_minimap2_filter_out = HOST1_MINIMAP2_BAM_FILTER_BY_CHROMS(host1_minimap2_out.map { sid, bam_fnp ->
+        tuple(sid, "host1_minimap2_filt", bam_fnp, wgs_host1_filter_contigs_fnp, true)
     })
 
     host1_bwa_out = HOST1_FILT_MAP_BWA(host1_minimap2_filter_out.map { sid, _kept_r1, _kept_r2, unmapped_r1, unmapped_r2, _chrom_tab, _total_tab ->
         tuple(sid, wgs_host1_filter_genome_fasta_fnp, files("${wgs_host1_filter_genome_fasta_fnp}.*"), unmapped_r1, unmapped_r2)
     })
-    host1_bwa_filter_out = HOST1_BWA_BAM_FILTER_BY_CHROMS(host1_bwa_out.map { sid, bam_fnp, bam_bai_fnp, _flagstat ->
-        tuple(sid, "host1_bwa_filt", bam_fnp, bam_bai_fnp, wgs_host1_filter_contigs_fnp, true)
+    host1_bwa_filter_out = HOST1_BWA_BAM_FILTER_BY_CHROMS(host1_bwa_out.map { sid, bam_fnp, _flagstat ->
+        tuple(sid, "host1_bwa_filt", bam_fnp, wgs_host1_filter_contigs_fnp, true)
     })
 
     host2_minimap2_out = HOST2_FILT_MAP_MINIMAP2(host1_bwa_filter_out.map { sid, _kept_r1, _kept_r2, unmapped_r1, unmapped_r2, _chrom_tab, _total_tab ->
         tuple(sid, host2_mmi_path, unmapped_r1, unmapped_r2)
     })
-    host2_minimap2_filter_out = HOST2_MINIMAP2_BAM_FILTER_BY_CHROMS(host2_minimap2_out.map { sid, bam_fnp, bam_bai_fnp ->
-        tuple(sid, "host2_minimap2_filt", bam_fnp, bam_bai_fnp, wgs_host2_filter_contigs_fnp, true)
+    host2_minimap2_filter_out = HOST2_MINIMAP2_BAM_FILTER_BY_CHROMS(host2_minimap2_out.map { sid, bam_fnp ->
+        tuple(sid, "host2_minimap2_filt", bam_fnp, wgs_host2_filter_contigs_fnp, true)
     })
 
     host2_bwa_out = HOST2_FILT_MAP_BWA(host2_minimap2_filter_out.map { sid, _kept_r1, _kept_r2, unmapped_r1, unmapped_r2, _chrom_tab, _total_tab ->
         tuple(sid, wgs_host2_filter_genome_fasta_fnp, files("${wgs_host2_filter_genome_fasta_fnp}.*"), unmapped_r1, unmapped_r2)
     })
-    host2_bwa_filter_out = HOST2_BWA_BAM_FILTER_BY_CHROMS(host2_bwa_out.map { sid, bam_fnp, bam_bai_fnp, _flagstat ->
-        tuple(sid, "host2_bwa_filt", bam_fnp, bam_bai_fnp, wgs_host2_filter_contigs_fnp, false)
+    host2_bwa_filter_out = HOST2_BWA_BAM_FILTER_BY_CHROMS(host2_bwa_out.map { sid, bam_fnp, _flagstat ->
+        tuple(sid, "host2_bwa_filt", bam_fnp, wgs_host2_filter_contigs_fnp, false)
     })
 
     // each pass's kept reads and counts, grouped per sample
@@ -143,13 +150,42 @@ workflow RUN_WGS_PREPROCESS_PLASMODIUM {
     })
 
     /********************************
-    * species calls: from --species_calls, or the screen on the host-depleted reads
+    * reagent contaminants and mycoplasma: the host-depleted reads mapped to parasites + contaminants (kept apart from
+    * the host genomes, whose minimap2 index the bacteria would push over a hash-table doubling), pairs on the
+    * contaminant contigs removed; unmapped pairs stay. minimap2, then bwa on what minimap2 left unmapped, which
+    * catches the divergent strains minimap2's seeds miss.
+    ********************************/
+    if (contam_filter_genome_fasta_fnp.name != 'NO_CONTAM_FILTER') {
+        def contam_mmi_path = file(contam_filter_genome_fasta_fnp.toString().replaceFirst(/\.(fa|fasta|fna)(\.gz)?$/, '.mmi'))
+        contam_minimap2_out = CONTAM_FILT_MAP_MINIMAP2(combined_kept.map { sid, r1, r2 -> tuple(sid, contam_mmi_path, r1, r2) })
+        contam_minimap2_filter_out = CONTAM_MINIMAP2_BAM_FILTER_BY_CHROMS(contam_minimap2_out.map { sid, bam_fnp ->
+            tuple(sid, "contam_minimap2_filt", bam_fnp, contam_filter_contigs_fnp, true)
+        })
+
+        contam_bwa_out = CONTAM_FILT_MAP_BWA(contam_minimap2_filter_out.map { sid, _kept_r1, _kept_r2, unmapped_r1, unmapped_r2, _chrom_tab, _total_tab ->
+            tuple(sid, contam_filter_genome_fasta_fnp, files("${contam_filter_genome_fasta_fnp}.*"), unmapped_r1, unmapped_r2)
+        })
+        contam_bwa_filter_out = CONTAM_BWA_BAM_FILTER_BY_CHROMS(contam_bwa_out.map { sid, bam_fnp, _flagstat ->
+            tuple(sid, "contam_bwa_filt", bam_fnp, contam_filter_contigs_fnp, false)
+        })
+
+        clean_kept = COMBINE_CONTAM_KEPT_FASTQS(contam_minimap2_filter_out
+            .join(contam_bwa_filter_out)
+            .map { sid, mm_r1, mm_r2, _mm_un_r1, _mm_un_r2, _mm_chrom, _mm_total, bwa_r1, bwa_r2, _bwa_un_r1, _bwa_un_r2, _bwa_chrom, _bwa_total ->
+                tuple(sid, [mm_r1, bwa_r1], [mm_r2, bwa_r2], 'contam_kept')
+            })
+    } else {
+        clean_kept = combined_kept
+    }
+
+    /********************************
+    * species calls: from --species_calls, or the screen on the cleaned reads
     ********************************/
     if (params.species_calls) {
         calls_files = channel.fromPath(params.species_calls as String, checkIfExists: true)
     } else {
         def n_pairs = params.species_screen_read_pairs as long
-        screen_in = combined_kept.map { sid, r1, r2 -> tuple(sid, [r1, r2]) }
+        screen_in = clean_kept.map { sid, r1, r2 -> tuple(sid, [r1, r2]) }
         screen_reads = n_pairs > 0
             ? SPECIES_SCREEN_SUBSAMPLE(screen_in, n_pairs, params.species_screen_seed)
             : screen_in
@@ -180,7 +216,7 @@ workflow RUN_WGS_PREPROCESS_PLASMODIUM {
     /********************************
     * species separation
     ********************************/
-    kept_calls = combined_kept
+    kept_calls = clean_kept
         .join(calls_ch, remainder: true)
         .filter { sid, r1, _r2, primary, _present ->
             if (r1 == null) {

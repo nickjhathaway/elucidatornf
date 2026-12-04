@@ -69,3 +69,31 @@ process COMBINE_KEPT_FILTERED_COUNTS{
     echo | gzip > ${sample_id}_totalReadCounts.tsv.gz
     """
 }
+
+
+// any number of kept pairs, concatenated in the order given
+process COMBINE_KEPT_FASTQ_PAIRS {
+    tag "${sample_id} combine ${out_name} fastqs"
+
+    label 'process_single'
+
+    input:
+    tuple val(sample_id), path(r1s), path(r2s), val(out_name)
+
+    output:
+    tuple val(sample_id),
+          path("${sample_id}_${out_name}_R1.fastq.gz"),
+          path("${sample_id}_${out_name}_R2.fastq.gz")
+
+    script:
+    """
+    cat ${r1s.join(' ')} > ${sample_id}_${out_name}_R1.fastq.gz
+    cat ${r2s.join(' ')} > ${sample_id}_${out_name}_R2.fastq.gz
+    """
+
+    stub:
+    """
+    echo | gzip > ${sample_id}_${out_name}_R1.fastq.gz
+    echo | gzip > ${sample_id}_${out_name}_R2.fastq.gz
+    """
+}

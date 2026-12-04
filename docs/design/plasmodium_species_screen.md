@@ -283,16 +283,30 @@ genomes: Pf, Pv and all-species, each with the summed and the single-assembly ("
   contigs files `{T2T-CHM13v2.0,GRCh38.p14}_human_myco_chroms.txt`; README there). Caveat: about 1,300 per million human pairs land
   on parasite contigs, spread across species (Pf 455, Pm 266, Pk 223, Pow 217). The screen (C2) must treat these
   as background before calling a minority species.
-- **Reagent contaminants added (2026-12-03):** `.../wgs_species_pan_genomes/host_genomes_contam/` holds the same genomes
-  plus 25 reagent/kit contaminant bacteria (`/tank/data/genomes/reagent_contaminants/`, 140 Mb).
-  - The contaminant contigs are labelled `contam`. Contigs files: `{T2T-CHM13v2.0,GRCh38.p14}_human_myco_contam_chroms.txt`.
-  - Built by `scripts/build_host_genome_contam.sh`, with indexes built on local disk and moved. README there.
-  - The contaminants were chosen from the unmapped pairs of the 4-sample test, which were mostly Ralstonia, Burkholderia,
-    Pseudomonas and Pandoraea, plus the usual kit-contaminant genera.
+- **Reagent contaminant + mycoplasma filter (2026-12-03), a separate step, not in the host genomes:**
+  - 25 reagent/kit contaminant bacteria (`/tank/data/genomes/reagent_contaminants/`, 140 Mb) plus *M. orale/arginini*.
+    They were chosen from the 4-sample test's unmapped pairs (Ralstonia, Burkholderia, Pseudomonas, Pandoraea) plus the
+    usual kit-contaminant genera.
+  - After host depletion, reads are mapped with minimap2 to the separation genome plus these bacteria and mycoplasma (njh
+    `.../wgs_species_pan_genomes/contam_filter/`, 370 Mb, `scripts/build_contam_filter_genome.sh`). Pairs on the 54
+    `contam`/`myco` contigs are removed (`BAM_FILTER_BY_CHROMS`), and unmapped pairs stay. What minimap2 leaves unmapped
+    then goes through bwa (`-M`) against the same genome and filter, like the host chain's second pass.
+  - Params: `--wgs_contam_filter_genome_fasta_fnp` (its `.mmi` and bwa index beside it) and
+    `--wgs_contam_filter_contigs_fnp contam_myco_chroms.txt`. Null skips the step. Counts go to
+    `fastp_and_filter_info/<sample>_contam_{minimap2,bwa}_filt_*`.
+  - **Why not in the host genome:** appending the bacteria there (`host_genomes_contam/`, built and tested, now unused)
+    took minimap2 from 11.8 to 19.9 GB. Its index holds 16,384 hash tables that double when 77% full, and the host index
+    sits at ~98.5% of the point where they all double (~413M minimizers), so the 140 Mb tipped it.
+  - **Headroom:** the current host index has about 40 Mb left before the same jump.
   - Simulated parasite reads, organelles included, didn't go to any contaminant.
-  - On the 4 test samples, pairs left unmapped after separation fell 37% (PA0339-CW) and 51% (QP0216-C). Pf lost 21-29
-    pairs of ~780k, which were bacterial pairs and Pf/bacterium chimeras. PA0339-CW's trace "Pk" (23 pairs) was
-    bacterial.
+  - **4 test samples:** the filter removed 45k reads (PA0339-CW) and 125k (QP0216-C), at 2 GB. The bacteria-in-host
+    version had removed Pf/bacterium chimeras (21-29 Pf pairs of ~780k) and PA0339-CW's trace "Pk" (23 pairs, bacterial).
+  - **Full depth (PA0339-CW):** 2.3% of reads removed, 2.3 GB. Minimap2 alone removed about 25k fewer pairs than
+    with the bacteria in the host genome, which had a second bwa pass.
+  - **bwa pass (added 2026-12-03):** on minimap2's unmapped pairs it removed 24,834 more in PA0339-CW (closing that
+    gap) and 10,139 in QP0216-C (1M), mostly Ralstonia, Achromobacter, Burkholderia, Delftia, Pseudomonas: divergent
+    strains minimap2's seeds miss. Without it, all but 4 and 2 of those pairs were unmapped at separation; those 6
+    went to Pf and were bacterial, a Pf/Staph chimera, or weak partial hits. bwa took 11 s at full depth.
 - **Held-out Pf check** (same README): 34.9M pairs simulated from 43 Claessens PacBio assemblies, none of them in
   allPf. Each assembly was split at N gaps, human pieces were screened out with the qmd bbsplit script, and pieces
   of at least 20 kb were kept. Excluding human/mycoplasma stretches still left in the assemblies, the filter loses
@@ -342,6 +356,17 @@ A pair's score for a species is its two mates' best AS on that species' contigs 
   - They also held a little Pf sub-telomeric sequence that isn't in `allPf`.
 - Only the primary and `present` species are mapped; localized and trace species' pairs stay in the separation fastqs (not
   published). Margin set from simulation (Validation).
+- **Full depth** (PA0339-CW, ~15M pairs, 2026-12-03; first run with the bacteria in the host genomes): 41 min end to end.
+  - `SPECIES_SEPARATE` took 17 min and 3.3 GB on 4 CPUs, and wrote ~19 GB to its work dir (the `-a` BAM plus fastqs).
+  - Final Pf map 8 min and 2.5 GB, Pow 52 s.
+  - Pf 11.84M pairs, Pow 1.89M (464k of them ambiguous pairs given to Pow), Poc 2,775, unmapped 624k (4.3%).
+  - That run's host minimap2 steps peaked at 29.2 GB (host1) and 19.8 GB (host2): the bacteria in the index, plus
+    samtools sort buffers.
+  - Rerun with the separate contaminant filter and unsorted host BAMs: host1 minimap2 12.1 GB, host2 11.8 GB, host
+    BAM filters 56 MB, contaminant filter 2.3 GB, separation 2.7 GB, final maps ≤ 2.3 GB. Same species results.
+  - Host BAMs are no longer coordinate sorted (all four host-filter pipelines). `BamFilterByChroms` only needs mates
+    together, and the kept reads were verified identical for `wgs_preprocess_pf` and `rnaseq_process_pf`.
+  - Final mapping uses `bwa mem -K 100000000`, so it doesn't depend on the thread count or the kept reads' order.
 
 1. bwa maps the reads to the combined pan-genome (contigs named with a species prefix).
 2. **Assign pairs by species-level uniqueness, not MAPQ.** MAPQ answers "is this the best place *in the

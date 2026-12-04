@@ -201,8 +201,8 @@ workflow RUN_RNASEQ_PROCESS_PF{
     }
     host1_minimap2_out = HOST1_FILT_MAP_MINIMAP2(host1_minimap2_in)
     // filter by host 1 filter on minimap2
-    host1_minimap2_filt_in = host1_minimap2_out.map{sid, bam_fnp, bam_bai_fnp ->
-        tuple(sid, "host1_minimap2_filt", bam_fnp, bam_bai_fnp, rnaseq_host1_filter_contigs_fnp, true)
+    host1_minimap2_filt_in = host1_minimap2_out.map{sid, bam_fnp ->
+        tuple(sid, "host1_minimap2_filt", bam_fnp, rnaseq_host1_filter_contigs_fnp, true)
     }
     host1_minimap2_filter_out = HOST1_MINIMAP2_BAM_FILTER_BY_CHROMS(host1_minimap2_filt_in)
 
@@ -212,8 +212,8 @@ workflow RUN_RNASEQ_PROCESS_PF{
     }
     host1_bwa_map_out = HOST1_FILT_MAP_BWA(host1_bwa_map_in)
     // filter by host 1 filter on bwa
-    host1_bwa_filt_in = host1_bwa_map_out.map{sid, bam_fnp, bam_bai_fnp, _flagstat ->
-        tuple(sid, "host1_bwa_filt", bam_fnp, bam_bai_fnp, rnaseq_host1_filter_contigs_fnp, true)
+    host1_bwa_filt_in = host1_bwa_map_out.map{sid, bam_fnp, _flagstat ->
+        tuple(sid, "host1_bwa_filt", bam_fnp, rnaseq_host1_filter_contigs_fnp, true)
     }
     host1_bwa_filter_out = HOST1_BWA_BAM_FILTER_BY_CHROMS(host1_bwa_filt_in)
 
@@ -223,8 +223,8 @@ workflow RUN_RNASEQ_PROCESS_PF{
     }
     host2_minimap2_out = HOST2_FILT_MAP_MINIMAP2(host2_minimap2_in)
     // filter by host 2 filter on minimap2
-    host2_minimap2_filt_in = host2_minimap2_out.map{sid, bam_fnp, bam_bai_fnp ->
-        tuple(sid, "host2_minimap2_filt", bam_fnp, bam_bai_fnp, rnaseq_host2_filter_contigs_fnp, true)
+    host2_minimap2_filt_in = host2_minimap2_out.map{sid, bam_fnp ->
+        tuple(sid, "host2_minimap2_filt", bam_fnp, rnaseq_host2_filter_contigs_fnp, true)
     }
     host2_minimap2_filter_out = HOST2_MINIMAP2_BAM_FILTER_BY_CHROMS(host2_minimap2_filt_in)
 
@@ -234,8 +234,8 @@ workflow RUN_RNASEQ_PROCESS_PF{
     }
     host2_bwa_map_out = HOST2_FILT_MAP_BWA(host2_bwa_map_in)
     // filter by host 2 filter on bwa
-    host2_bwa_filt_in = host2_bwa_map_out.map{sid, bam_fnp, bam_bai_fnp, _flagstat ->
-        tuple(sid, "host2_bwa_filt", bam_fnp, bam_bai_fnp, rnaseq_host2_filter_contigs_fnp, false)
+    host2_bwa_filt_in = host2_bwa_map_out.map{sid, bam_fnp, _flagstat ->
+        tuple(sid, "host2_bwa_filt", bam_fnp, rnaseq_host2_filter_contigs_fnp, false)
     }
     host2_bwa_filter_out = HOST2_BWA_BAM_FILTER_BY_CHROMS(host2_bwa_filt_in)
 

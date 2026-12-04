@@ -5,7 +5,8 @@ nextflow.enable.dsl = 2
     Species-aware WGS preprocess for Plasmodium, including co-infections.
 
     fastp → host filter (minimap2 + bwa against two host genomes, normally the combined
-    all-species ones) → species screen of the host-depleted reads (or --species_calls) →
+    all-species ones) → optional reagent-contaminant/mycoplasma filter (minimap2 against
+    parasites + contaminants, then bwa on what it left unmapped) → species screen of the cleaned reads (or --species_calls) →
     co-infected samples' pairs assigned to species by species-level alignment score
     (elucidator BamAssignPairsBySpecies, no MAPQ) → each called species' pairs mapped to its
     reference with markdup, published under <outdir>/<species>/.
@@ -48,6 +49,26 @@ main:
             species_refs[row.species as String] = file(row.final_genome_fasta as String, checkIfExists: true)
         }
 
+    // both or neither: the contaminant filter genome (its .mmi and bwa index beside it) and its contaminant contig list
+    def contam_fasta = file('NO_CONTAM_FILTER')
+    def contam_contigs = file('NO_CONTAM_FILTER_CONTIGS')
+    if ((params.wgs_contam_filter_genome_fasta_fnp == null) != (params.wgs_contam_filter_contigs_fnp == null)) {
+        error "--wgs_contam_filter_genome_fasta_fnp and --wgs_contam_filter_contigs_fnp go together"
+    }
+    if (params.wgs_contam_filter_genome_fasta_fnp != null) {
+        contam_fasta = file(params.wgs_contam_filter_genome_fasta_fnp as String, checkIfExists: true)
+        contam_contigs = file(params.wgs_contam_filter_contigs_fnp as String, checkIfExists: true)
+        def contam_mmi = (contam_fasta.toString()).replaceFirst(/\.(fa|fasta|fna)(\.gz)?$/, '.mmi')
+        if (!file(contam_mmi).exists()) {
+            error "--wgs_contam_filter_genome_fasta_fnp needs its minimap2 index ${contam_mmi}"
+        }
+        ['amb', 'ann', 'bwt', 'pac', 'sa'].each { ext ->
+            if (!file("${contam_fasta}.${ext}").exists()) {
+                error "--wgs_contam_filter_genome_fasta_fnp needs its bwa index (${contam_fasta}.${ext})"
+            }
+        }
+    }
+
     def db_dir = file('NO_SCREEN_DB')
     if (params.species_calls == null) {
         db_dir = file(params.species_screen_db_dir as String, checkIfExists: true)
@@ -70,5 +91,7 @@ main:
         species_refs,
         file(params.species_separation_genome_fasta_fnp as String, checkIfExists: true),
         file(params.species_separation_contig_labels_fnp as String, checkIfExists: true),
-        db_dir)
+        db_dir,
+        contam_fasta,
+        contam_contigs)
 }

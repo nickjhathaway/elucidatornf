@@ -63,9 +63,11 @@ process SPECIES_MAP_BWA_MARKDUP {
             path("${sample_id}.markdup_stats.txt")
     script:
     // the samtools stages overlap with bwa in the pipe, so they share the allocation
+    // -K: a fixed batch size, so bwa's per-batch insert-size estimate (and the output) doesn't depend on the thread
+    // count, and barely on read order
     def aux_cpus = Math.max(1, (task.cpus as int).intdiv(2))
     """
-    bwa mem -M  -t ${task.cpus} \\
+    bwa mem -M -K 100000000 -t ${task.cpus} \\
     -R "@RG\\tID:${sample_id}\\tLB:${sample_id}\\tPL:illumina\\tSM:${sample_id}\\tPU:${sample_id}" \\
       "${genome_fasta_fnp}" "${r1}" "${r2}" \\
       2> ${sample_id}.bwa.log.txt \\
