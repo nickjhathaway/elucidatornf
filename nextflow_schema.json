@@ -444,7 +444,7 @@
         },
         "amplicon_clustering_pop_clustering_extra_args": {
             "type": "string",
-            "default": "--removeOneSampOnlyOneOffHaps --excludeCommonlyLowFreqHaplotypes --excludeLowFreqOneOffs --rescueExcludedOneOffLowFreqHaplotypes",
+            "default": "--removeOneSampOnlyOneOffHaps --excludeCommonlyLowFreqHaplotypes --excludeLowFreqOneOffs --rescueExcludedOneOffLowFreqHaplotypes --excludeLowFreqKmerContained --rescueExcludedKmerContainedHaplotypes",
             "description": "the arguments to give the amplicon population clustering for both nanopore/illumina"
         },
         "amplicon_clustering_test_number": {

@@ -390,6 +390,151 @@ A pair's score for a species is its two mates' best AS on that species' contigs 
 `wgs_preprocess_pf.nf` keeps working (later a `species = pf` wrapper), so the current Pf and Pv
 setups aren't affected.
 
+## Stage D: screening BAMs from the Pf-only pipelines (`wgs_bam_species_screen.nf`)
+
+Added 2026-12-04. Many samples went through `wgs_preprocess_pf.nf` / `wgs_host_depletion_pf.nf`, whose final BAMs are
+`bwa mem -M` against Pf3D7 (all host-depleted pairs, unmapped ones included, coordinate sorted and indexed). This entry
+finds the ones that need `wgs_preprocess_plasmodium.nf`, without re-running the host filter.
+- Files: `wgs_bam_species_screen.nf` and `modules/local/bam_species_screen/main.nf`. It reuses `SPECIES_SCREEN_COUNT`.
+  The BAM handling is in elucidator (develop, `kmerSetExp_bamSpeciesScreen.cpp` and `kmerSetExp_speciesScreen.cpp`):
+  `bamSpeciesScreenExtract` and `speciesScreenCall --bamScreenStats`, so it needs an elucidator built from develop on or
+  after 2026-12-04. A first version used shell scripts (samtools + awk); the C++ port gives byte-identical outputs (see
+  the validation below).
+- Params: `conf/params/bam_species_screen.config`. `--bam_screen_input` takes a directory of indexed BAMs or a glob.
+  It also needs `--species_screen_db_dir` and uses the screen's call params. The sample name is the BAM name without
+  `.sorted.bam`, and `--wgs_rename_tsv` / `--wgs_samples_keep_file` apply as in the other WGS entries.
+
+**Which pairs are screened.** Screening only the unmapped pairs is not enough. bwa aligns many other-species reads to
+Pf3D7 locally with clipping and mismatches. Of all pairs in single-species runs (1M-pair test BAMs below), these mapped
+to Pf3D7 with both mates at > 15% divergence (NM + clipped bases over read length): Pow 37%, Poc 39%, Pm 21%, Pv 3%, Pk 9%.
+A mate is **Pf-like** when it is aligned within `--bam_screen_max_divergence` (default 0.05), and a pair is Pf-like when
+both mates are. Pairs within 0.05 of Pf3D7, as % of all pairs:
+
+| run | ≤ 0.02 | ≤ 0.05 | ≤ 0.10 | ≤ 0.15 |
+|---|---|---|---|---|
+| Pv ERR15861409 / QS0060-C | 0.000 / 0.02 | 0.02 / 0.08 | 0.08 / 0.19 | 0.15 / 0.30 |
+| Pm ERR13604550 | 0.000 | 0.02 | 0.06 | 0.18 |
+| Pk ERR9751950 | 0.01 | 0.03 | 0.07 | 0.13 |
+| Pow ERR8666768 | 0.000 | 0.000 | 0.03 | 0.12 |
+| Poc ERR17722869 | 0.02 | 0.09 | 0.50 | 1.30 |
+| Pf QP0194-C / QP0163-C | 46.2 / 52.3 | 51.8 / 59.2 | 55.4 / 63.5 | 57.1 / 65.5 |
+
+So at 0.05 almost no other-species pair is taken for Pf. A Pf sample still screens 40-50% of its pairs, mostly unmapped
+(human and bacteria in these unfiltered subsamples). `elucidator bamSpeciesScreenExtract` splits each BAM's pairs in one
+pass. It reads primary records only, holds each mate until its partner arrives, and writes the screened pairs as fastq,
+reverse-strand mates restored to the sequenced strand.
+- **Pf-like pairs** are counted and not screened.
+- **Organelle pairs** (a mate on a contig matching `--bam_screen_organelle_contigs`, default `_(MIT|API)_|M76611|API_IRAB`)
+  are counted only. The screen has no organelle k-mers (A1), and their copy number would inflate Pf. In PA0339-CW, 35% of
+  pairs were on `Pf3D7_MIT_v3`. With them counted as Pf, its Pow share fell from 12.3% to 8.9%.
+- **Every other pair** (both or one mate unmapped, or divergent) is written as fastq and screened with
+  `SPECIES_SCREEN_COUNT`. There is no fastp step, because the Pf pipelines trimmed the reads before mapping.
+- Unpaired reads and orphan mates are counted, not screened.
+- **Depth: a 2M-pair subsample by default** (`--bam_screen_max_pairs 2000000`). It keeps a read when the hash of its name
+  passes, the same hash as `samtools view --subsample --subsample-seed`, so mates stay together. The fraction comes from
+  the index's record counts (`idxstats`). The breadth bar (0.6) was set on 2M-pair screens,
+  and `wgs_preprocess_plasmodium.nf` decides separation on 2M host-depleted pairs, so this applies the same test.
+  Breadth is not monotonic in depth: screening every pair of the immrse BAMs (20-45M pairs) moved real Pm co-infections
+  from breadth 0.89 to 0.57 (8078138169) and 0.77 to 0.32 (8078138362), making them `localized`, while 8078138168
+  rose from 0.66 to 0.95. Uneven real coverage piles extra hits on the same k-mers. Use 0 (every pair) only for counts,
+  not calls.
+- An unreadable BAM is retried once, then skipped, warned about and listed in `bam_species_screen_failed.txt`.
+
+**Putting the denominator back.** `speciesScreenCall` corrects the counts with `counts = Mᵀ n` and reports shares of the
+corrected pairs, so dropping Pf's pairs would make every minor species look large. Pf-like pairs (P) are added back as Pf
+pairs before the call, by `speciesScreenCall --bamScreenStats <stats> --bamScreenRefSpecies pf`:
+- each set's `reads` += P × M[pf][set], using the Pf matrix row at the read length nearest the BAM's mean
+  (`meanReadLength` in the stats);
+- `totalPairs` = all pairs in the BAM.
+
+NNLS then returns P more Pf pairs, the same as if they had been screened at the simulated Pf rate. Breadth is not
+changed, so a minor Pf (Pv- or ovale-primary sample) still needs Pf k-mer hits from its screened pairs. An earlier version
+set Pf breadth to 1. That called Pf `present` at 1% in poc ERR17722869 from 870 Pf-like pairs and 0 Pf k-mer pairs.
+
+**Contaminants and human are left to the k-mers.** Old BAMs can hold human and reagent bacteria among their unmapped
+pairs, and no host or contaminant filter is run here. Shares are of species-assigned pairs only, so unassigned human or
+bacteria don't move them. Species k-mers are ≥ 2 edits from human (T2T + GRCh38) and the adapter/PhiX/mycoplasma
+background (A1). Real human gave 1 assigned pair per million. Bacteria have given at most trace-level hits: the 23
+"Pk" pairs in PA0339-CW (C1) were below the 20-read and 0.5% bars. A contaminant filter would add minimap2 + bwa
+against 370 Mb per sample, to remove reads that already can't make a call.
+
+**Outputs** (`--outdir`):
+- `bam_species_screen.tsv`, one row per sample: `bamPairs`, `refLikePairs` (the Pf-like mapped pairs), `organellePairs`,
+  `screenedPairs`, `plasmodiumPairs`, `primary`, `primaryShare`, `shares` (corrected DNA share of every species not
+  absent), `present`/`localized`/`trace`, `reprocess` and `reason`.
+- `reprocess` is `yes` when the primary species isn't Pf, or another species is `present`, i.e. when
+  `wgs_preprocess_plasmodium.nf` would map the sample differently. Trace and localized species are listed in the reason
+  but don't trigger it.
+- `bam_species_screen_{species,calls,pairs}.tsv`: all samples' `speciesScreenCall` tables and pair counts. The
+  `reads` column of the species table includes the added Pf-like pairs.
+- `counts/` holds each sample's raw screen of its screened pairs. `samples/` holds each sample's calls and summary row
+  (`<sample>.species_screen_{species,calls,bam_screen}.tsv`).
+
+**Validation (njh `~/claude_scratch/bam_screen`, `run_test.sh`).** Run natively on Nextflow 26.10 with the global
+elucidator and `run_biotools`.
+
+18 Pf-pipeline-style BAMs were made from the 1M-pair test subsamples (`make_bams.sh`: the `MAP_BWA_MARKDUP` command
+against Pf3D7). They hold 4 Pf-only samples, 9 co-infections, and single-species Pv, Pm, Pk, Poc and Pow runs. Compared
+with the direct 2M-pair screens of the same samples (`nf_val2m`; these BAMs have 1M pairs, so no subsampling):
+- The primary species and every `present` call are the same in all 18 samples.
+- Shares are within 1.7 points. The BAM screen gives Pf about 1 point less in the big mixtures, since Pf-like pairs
+  convert at the simulated rate.
+- The only status changes are among trace, localized and absent, all below 0.5%.
+- Flags match the known status: PA0339-CW Pow 13.3% (piled), QP0216-C Poc 6.0%, PV0255-C Pv primary + Pf 4.2%, and Pow
+  ERR8666768 Pow primary (`reprocess yes`). The 4 Pf-only samples are `no`.
+
+| sample | known | primary | present | reprocess |
+|---|---|---|---|---|
+| PA0339-CW | Pf + Pow | pf 86.7% | pow 13.3% (piled) | yes |
+| QP0216-C | Pf + Poc | pf 94.0% | poc 6.0% | yes |
+| PV0255-C | Pv + Pf | pv 95.8% | pf 4.2% | yes |
+| PV0327-C | Pv + Pf | pv 52.9% | pf 47.1% | yes |
+| QP0097-C | Pow + Pf (+ Pm 0.5% trace) | pow 56.6% | pf 42.9% | yes |
+| IGS-MWI-063sA | Pm + Pf | pm 66.1% | pf 33.9% | yes |
+| PE0215-C / QG0314-C | Pf + Pm | pf 97.1 / 96.6% | pm 2.9 / 3.4% | yes |
+| pow ERR8666768 | Pow only | pow 99.8% | . | yes (primary) |
+| ERR15861409 / QS0060-C | Pv only | pv 100% | . | yes (primary) |
+| pm ERR13604550 / pk ERR9751950 / poc ERR17722869 | single species | pm / pk / poc ≥ 99.4% | . | yes (primary) |
+| QM0121-C, QM0125-C, QP0163-C, QP0194-C | Pf only | pf ≥ 99.998% | . | no |
+
+Real full-size BAMs from the Pf-only pipeline: 12 immrse samples (njh
+`/tank/cauldron/data/plasmodium/falciparum/ucsf/immrse/bams`, 1.0-3.7 GB, 12-45M pairs; `immrse_bams/`, `out_immrse/`)
+against their direct 2M-pair screens (`~/claude_scratch/immrse_prelim2/prelim_*.tsv`). Every flag agrees.
+
+| sample | direct screen | BAM screen | reprocess |
+|---|---|---|---|
+| 8078138168 | pm present 22.9% | pm present 20.6% | yes |
+| 8078138169 | pm present 0.71% | pm present 0.66% | yes |
+| 8078138362 | pm present 1.86% | pm present 1.36% (piled) | yes |
+| 4089106712 | pm trace 0.41% | pm trace 0.33% | no |
+| 8078137653 | pm trace 0.27% | pm trace 0.19% | no |
+| 8078138148 | pm localized 0.20% | pm localized 0.17% | no |
+| 4089106644 | poc trace 0.14% | poc trace 0.12% | no |
+| 4089107058 | pow trace 0.06% | pow trace 0.06% | no |
+| 4064928010, 4074600944, 4074608135, 4074608250 | Pf only | Pf only | no |
+
+- Minor shares run 0-30% lower than the direct screen, relative to the share (8078137653 0.27% → 0.19%). A minor species just above 0.5% could
+  come out `trace`, so treat `trace` calls at 0.3-0.5% as borderline.
+- Cost per BAM: extraction 10-45 s (~2.5 of its 4 CPUs busy, 50-70 MB), count 1-1.3 min (7.4 GB), call < 1 s. Most of the
+  extraction is decompressing the whole BAM, since the subsample is by read name. A whole BAM took 3-7 min to extract
+  (shell version).
+- Nextflow 26.10.6 and 26.04.3 gave identical tables.
+- `countingUniqKmersFromSetsBestSet` segfaulted once (exit 139, 4064928010 at 49 s) and passed on retry. It is the same
+  unexplained intermittent crash as the one prototype heap corruption above.
+- **C++ port (2026-12-04).** `bamSpeciesScreenExtract` replaced the samtools + awk script and `speciesScreenCall
+  --bamScreenStats` the adjust and summary scripts. Its fastqs (as sorted records) and pair counts are byte-identical to
+  the script's on the 18 test BAMs, the 12 immrse BAMs subsampled to 2M pairs, and 3 whole BAMs. The species and calls
+  tables are identical too. The summary's `shares` can differ in the 5th decimal: the C++ rounds the full value, the
+  script rounded a 6-digit print. Matching `samtools view --subsample` needs its seed scramble: samtools hashes with
+  `srand(seed); rand()`, not the seed itself, so the picks are the same only with the same C library. On one 1.9 GB
+  BAM: 102 s CPU and 51 MB, against 122 s and 144 MB for the script.
+- **njh page-cache bit flip (2026-12-04).** The rerun of 4089106712 failed on every attempt with a BGZF inflate error at
+  block offset 1,777,359,662, though the first run had read the whole BAM. A cached read of that 2 MiB differed from an
+  `iflag=direct` read by one byte (0x80 → 0x88). The cached block fails to inflate, and the server's copy inflates with
+  a valid CRC. So the file is fine, and njh held a flipped bit in its NFS page cache (it has no ECC; see the earlier
+  fastq bit flip). `posix_fadvise(DONTNEED)` on the file dropped the bad page, and the rerun matched. BGZF's CRC is why
+  it failed loudly.
+
 ## Validation
 
 - **Simulated mixtures** from held-out isolates (DB built without them). Species pairs at 50/50,
@@ -627,6 +772,27 @@ Plasmodium-assigned pairs.
     - Reads on it are ambiguous between Poc and Pow, so it does no harm.
     - Poc221 also lacks ~460 bp of IR that PocGH01 has (PocGH01_API 24,892-25,355). Poc reads from there go to Pow: 3 of
       115 simulated PocGH01 organelle pairs.
+- **Known-truth mixtures through the whole pipeline (2026-12-04, njh `~/claude_scratch/speciesdb/mix_sep`:
+  `build_mixes.sh`, `run_mix_test.sh`, `score_mixes.py`, results in `score.txt`).**
+  - Setup: 11 samples of 1M 150 bp pairs, no human, run natively (global elucidator + `run_biotools`). A rerun with the
+    screen's seqtk subsampling on gave identical calls and separation. Pf from the 10 held-out Claessens mixture assemblies. Pv PvW1, Pm PmUG01, Poc Poc221 and Pow Pow222 were
+    mutated 0.3% (organelles 0.1%) so the strain isn't the one in the separation genome. 2% of each species' pairs are
+    mitochondrial and 0.5% apicoplast.
+  - **Screen:** every minor species called `present` at its true share (Pow 10% → 0.09998, 1% → 0.00997; Poc 2% + Pow 1%
+    in one sample both called). Pf-only and Pow-only controls called no other species present (Pow-only: Poc `localized`
+    0.00017, not separated).
+  - **Correct species, of each species' pairs:** Pv 99.9%, Pm 99.9%, Pow 99.6% (with Pf), Poc 99.4% (with Pf), Pf 97.8%.
+    - Pf's 2.2% shortfall is almost all one held-out assembly's bacterial contigs: WS10_C (31.3 Mb) carries a 5.9 Mb
+      Burkholderia-like contig and Bradyrhizobium/Methylorubrum ones. 15,556 of the 15,658 Pf pairs unmapped at
+      separation (mix01) are from them, and the contaminant filter's ~2.6k Pf removals are the Bradyrhizobium and
+      Methylorubrum ones. Real Pf unmapped is ~100 pairs per 880k.
+    - Pf → Pk ~280 pairs per 900k (0.03%), spread over Pf chromosomes. Pk isn't called, so they are only dropped.
+  - **Ovale pairs:** organelle ties go to the more abundant ovale, as designed. Pow 50/Poc 50: 17% of Poc mito and
+    apicoplast pairs went to Pow (the called primary), and Poc nuclear 0.56%. Pow 90/Poc 10: Poc 98.6% correct; Pow
+    output 99.9% pure, Poc output 99.3%. In the 3-species sample, 16% of Pow organelle pairs went to the more abundant Poc.
+  - **Output purity** of every called species ≥ 99.0% (lowest: Pow in the 50/50 ovale mix, from the Poc organelle ties).
+  - Before separation, fastp, host and contaminant filters lost 0.05-0.5% per species, mostly fastp `too_short` reads
+    and the WS10_C bacteria above.
 
 ## Implementation order
 
@@ -650,3 +816,5 @@ Plasmodium-assigned pairs.
    Validation), ~~species table and separation genome~~ (Stage B), ~~`wgs_preprocess_plasmodium.nf`~~ (2026-12-03, see C2/C3).
    Still to do: simulated-mixture check of the whole pipeline (abundance after separation vs truth); a `species = pf`
    wrapper for `wgs_preprocess_pf.nf`.
+6. ~~Screen BAMs from the Pf-only pipelines for samples needing reprocessing~~ (`wgs_bam_species_screen.nf`, 2026-12-04,
+   see Stage D).
