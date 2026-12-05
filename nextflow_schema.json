@@ -603,6 +603,11 @@
             "type": "string",
             "description": "what to do with lower bases (which is what is done to primers)"
         },
+        "nanopore_clustering_breakout_args": {
+            "type": "string",
+            "default": "--snpBreakoutErrorModelFilter --hardSnpFreqCutOff 0.005 --snpBreakoutClusterFreqCutOff 0.005",
+            "description": "kluster SNP breakout arguments; by default a SNP has to be in more than 0.5% of its cluster's reads and pass the breakout error model (read count significantly above the cluster's background error rate)"
+        },
         "nanopore_extractor_primer_within_start": {
             "type": "integer",
             "description": "how much inwards into the reads to search for the primers, SeekDeep's default (50) if not set. Reads are cut to their target before the search so this doesn't need to be raised for sequence in front of the primers"
@@ -741,8 +746,8 @@
         },
         "rnaseq_pathweaver_args": {
             "type": "string",
-            "default": "--headlessTailessLenCutOff 200 --trimAllShortTips --autoDetermineKCuts --autoDetermineKCutsOnNodeCount",
-            "description": "arguments for PathWeaver SeqsExtractPathways; the inputs, --revCompMate, output, threads and sample name are set by the pipeline"
+            "default": "--headlessTailessLenCutOff 200 --trimAllShortTips --autoDetermineKCuts --autoDetermineKCutsOnNodeCount --relativePruneRatio 0.05 --relativePruneMaxBranchLen 130 --collapseNodesWithAllowableError",
+            "description": "arguments for PathWeaver SeqsExtractPathways; the inputs, --revCompMate, output, threads and sample name are set by the pipeline. --relativePruneMaxBranchLen should be about read length + k (130 for ~100 bp reads); --collapseNodesWithAllowableError merges 1-mismatch arms, so drop it for strain mixtures"
         },
         "rnaseq_joint_quant": {
             "type": "boolean",
