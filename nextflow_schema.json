@@ -444,7 +444,7 @@
         },
         "amplicon_clustering_pop_clustering_extra_args": {
             "type": "string",
-            "default": "--removeOneSampOnlyOneOffHaps --excludeCommonlyLowFreqHaplotypes --excludeLowFreqOneOffs --rescueExcludedOneOffLowFreqHaplotypes --excludeLowFreqKmerContained --rescueExcludedKmerContainedHaplotypes",
+            "default": "--removeOneSampOnlyOneOffHaps --excludeCommonlyLowFreqHaplotypes --excludeLowFreqOneOffs --rescueExcludedOneOffLowFreqHaplotypes --excludeLowFreqKmerContained --rescueExcludedKmerContainedHaplotypes --excludeLowFreqRepeatVariants --rescueExcludedRepeatVariantHaplotypes",
             "description": "the arguments to give the amplicon population clustering for both nanopore/illumina"
         },
         "amplicon_clustering_test_number": {
@@ -746,8 +746,13 @@
         },
         "rnaseq_pathweaver_args": {
             "type": "string",
-            "default": "--headlessTailessLenCutOff 200 --trimAllShortTips --autoDetermineKCuts --autoDetermineKCutsOnNodeCount --relativePruneRatio 0.05 --relativePruneMaxBranchLen 130 --collapseNodesWithAllowableError",
-            "description": "arguments for PathWeaver SeqsExtractPathways; the inputs, --revCompMate, output, threads and sample name are set by the pipeline. --relativePruneMaxBranchLen should be about read length + k (130 for ~100 bp reads); --collapseNodesWithAllowableError merges 1-mismatch arms, so drop it for strain mixtures"
+            "default": "--headlessTailessLenCutOff 200 --trimAllShortTips --autoDetermineKCuts --autoDetermineKCutsOnNodeCount --relativePruneRatio 0.05 --collapseNodesWithAllowableError",
+            "description": "arguments for PathWeaver SeqsExtractPathways; the inputs, --revCompMate, output, threads, sample name and --relativePruneMaxBranchLen are set by the pipeline. --collapseNodesWithAllowableError merges 1-mismatch arms, so drop it for strain mixtures"
+        },
+        "rnaseq_pathweaver_max_branch_len": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "longest branch PathWeaver's relative pruning may remove (--relativePruneMaxBranchLen); default the set's median read length + 31, so errors near read ends are reached; 0 uses PathWeaver's default (2 x k); not added when --rnaseq_pathweaver_args sets it"
         },
         "rnaseq_joint_quant": {
             "type": "boolean",

@@ -1,7 +1,9 @@
 # PathWeaver: coverage-relative pruning for mixed-depth inputs
 
-Status: design, nothing implemented. Written 2026-11-29 from the per-group re-optimization prototype
-(scratch `pw_reopt/`, results summarized below). Code references are PathWeaver `develop` at `fd5ff14`.
+Status: step 1 implemented (PathWeaver `854d167`, `c7ad5c3`) and on by default in
+`rnaseq_pathweaver_args`; see [Implementation and results](#implementation-and-results). Steps 2-4 are
+not implemented. Written 2026-11-29 from the per-group re-optimization prototype (scratch `pw_reopt/`,
+results summarized below). Code references in the design sections are PathWeaver `develop` at `fd5ff14`.
 
 ## Goal and scope
 
@@ -171,9 +173,81 @@ Reuse the prototype harness (`pw_reopt/rules_cmp.py`, `truth_kmers.py`) and the 
 - **Ratio sweep:** run 0.02 / 0.05 / 0.1 / 0.2 on a few samples first (ERR3196800, ERR3196805,
   ERR3196815, SRR13197317, 8078137852).
 
+## Implementation and results
+
+### What was built
+
+| Option | What it does | Default |
+|---|---|---|
+| `--relativePruneRatio` | step 1: `turnOffLowRelativeBranches` on `firstGraph` after the absolute edge cutoff. Removes simple tips and bubble arms (no internal join or split) whose edge count is below `ratio` x the largest sibling, unless at least 2 and 30% of the arm's read pairs also sit on another low branch | 0 (off) |
+| `--relativePruneMaxBranchLen` | longest arm step 1 may remove | 0 = `2 * klen` |
+| `--collapseNodesWithAllowableError` (existing) | now handles bubbles with any number of arms: each lower arm merges into the first higher arm within 20 bp of its length, at >= `--collapseNodesWithAllowableErrorFreqMultiplier` (3) x its coverage, with at most 1 high-quality mismatch. Before, only 2-arm bubbles were collapsed | off |
+
+The pipeline's `rnaseq_pathweaver_args` adds `--relativePruneRatio 0.05 --collapseNodesWithAllowableError`.
+`--relativePruneMaxBranchLen` is set per set from the median read length + 31
+(`rnaseq_pathweaver_max_branch_len`; 129 for the 98 bp reads here, which gives the same contigs as 130).
+
+### RNA-seq (PRJEB31535, 24 3D7 samples, vars)
+
+Scored with `rna_eval.py` against 3D7 truth over the 125 expressed gene-samples: the longest exact
+contig per gene (best single) and the fraction of the gene covered by any exact contig (union).
+
+| Run | best single | union | chimeric contigs |
+|---|---|---|---|
+| pipeline args | 0.191 | 0.660 | 5 |
+| + ratio 0.05 | 0.192 | 0.665 | 6 |
+| + max branch 130 | 0.197 | 0.669 | 6 |
+| + multi-arm collapse | 0.198 | 0.669 | 6 |
+
+- **The gain is in deep genes:** best single 0.304 -> 0.381 above 300x and 0.363 -> 0.389 at
+  100-300x. No gene-sample got worse with the collapse.
+- **92 of the 125 gene-samples are below 50x**, and depth limits them, not graph breaks: below 20x
+  about a third of each gene has no exact contig at all, whatever the settings.
+- **A longer k is not the fix:** k 51 helps only above 300x and loses badly at low depth (best single
+  0.192 -> 0.151 overall; union at 0-20x 0.67 -> 0.41).
+- **The dominant var PF3D7_0712600 in ERR3196800** was 46 contigs with the global prototype run. Now
+  it is 11 exact pieces, and the longest covers 0.458 of the gene (0.209 with ratio 0.05 alone).
+
+### Why `2 * klen` was too short
+
+The leftover branches that ended contigs in deep genes were mostly low dead-end tips of 111-115 bp (2-4
+reads, beside 57-270 read nodes), from errors near read ends. A `2 * klen` (62 bp) limit can't reach
+them, and they also block the conservative disentangle pass. Read length + k reaches them; 200 gave
+the same result as 130 on PF3D7_0712600.
+
+### DNA strain mixtures (njh controls, 36 sample-targets: vars, rifins, stevors)
+
+Mean fraction covered per strain, and regions >= 0.9 covered:
+
+| Strain group | pipeline | 0.05 | 0.05 + max 130 | 0.03 | 0.03 + max 130 |
+|---|---|---|---|---|---|
+| minor (<= 10%) stevors | 0.402 / 23 | 0.404 / 31 | 0.475 / 38 | 0.404 / 24 | 0.402 / 23 |
+| minor rifins | 0.382 / 117 | 0.379 / 115 | 0.377 / 112 | 0.379 / 114 | 0.378 / 110 |
+| minor vars | 0.509 / 94 | 0.511 / 95 | 0.510 / 95 | 0.513 / 96 | 0.513 / 96 |
+
+- Major strains and lab strains are flat (within 0.003). There are no chimeras among the contigs the
+  evaluator accepts, in any run.
+- **Ratio 0.1 fails:** it removed two HB3 stevors (5% abundance) entirely. 0.05 and 0.03 lose nothing.
+- **The max branch length changes the optimizer's k / kcut choice in some samples**, which swings a
+  minor strain either way (PG0389 Dd2 stevors 0.54 -> 0.83, PG0394 3D7 stevors 25 -> 17 regions
+  >= 0.9). With k and kcut fixed, the max branch length makes no difference (identical contigs, or two
+  regions moving by about 0.03).
+- **The multi-arm collapse is not for mixtures:** merging 1-mismatch arms at 3x would fold a minor
+  strain's alleles into the major strain.
+
+### What still breaks deep genes
+
+- **Shared blocks longer than the reads** (133 and 163 bp in PF3D7_0712600; this library's insert is
+  about 99 bp). Neither reads nor pairs span them, so the junction can't be threaded. A fix would pair
+  the arms at unresolved 2x2 nodes by coverage consistency.
+- A few unexplained arms: a headless arm with half the support, and a tip formed after pruning.
+- **The optimizer's sensitivity**, above: a small graph change can flip the chosen kcut, and that
+  decides how a minor strain fares more than any pruning setting does.
+
 ## Open questions
 
-- **Point differences between paralogs look like errors.**
+- **Point differences between paralogs look like errors.** *(Built: the read-pair test in step 1. In
+  the mixtures it kept every minor-strain allele at ratio 0.05.)*
   - Two vars that share a stretch but differ there by one base form a bubble with arms of about 2k bp
     (one arm per allele), the same shape as an error. With a 500x and a 5x var, the coverage ratio is
     also the same. Shape and ratio alone would delete the 5x var's base, which is the loss seen in the
@@ -185,7 +259,8 @@ Reuse the prototype harness (`pw_reopt/rules_cmp.py`, `truth_kmers.py`) and the 
     don't single out a different path.
   - Strand balance could be a second signal: an arm seen on one strand only is more likely an
     artifact, the same idea as the strand-bias k-mer correction.
-- **Bubble width:** should relative pruning also cover wider bubbles (homopolymer or multi-base indels;
+- **Bubble width:** *(Partly answered: `--relativePruneMaxBranchLen` sets the arm length; read length
+  + k was safe in the mixtures.)* Should relative pruning also cover wider bubbles (homopolymer or multi-base indels;
   `collapseBubbleNodesWithError` handles arms within 20 bp of each other), or stop at a rejoin
   within `maxBranchLen` (about 2k, the shape of a single-base difference)? Wider means more errors
   removed, and also more real small indels between paralogs at risk, which the read test above would
