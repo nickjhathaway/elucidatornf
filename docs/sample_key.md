@@ -61,7 +61,8 @@ SeekDeep getPossibleSampleNamesFromRawInput --inputDir demux_dir --technology na
    - a replicate needs `--illumina_clustering_min_sample_read_count` /
      `--nanopore_clustering_min_sample_read_count` reads to be used;
    - by default a haplotype must be found in **every** passing replicate of a sample to be kept.
-     Add `--runsRequired <n>` to `--amplicon_clustering_pop_clustering_extra_args` to relax this.
+     Add `--runsRequired <n>` to `--illumina_clustering_pop_clustering_extra_args` /
+     `--nanopore_clustering_pop_clustering_extra_args` to relax this.
 
 So replicates of one sample are clustered separately and combined at the population step. Inputs
 that are **not** replicates should get different `sample` names; giving two inputs the same

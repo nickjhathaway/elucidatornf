@@ -116,7 +116,7 @@ and `illumina_read_qc.nf` don't support it.
 [`conf/params/amplicon.config`](conf/params/amplicon.config)):
 `--illumina_clustering_min_sample_read_count`, `--illumina_clustering_trim_front`,
 `--illumina_clustering_trim_back`, `--illumina_clustering_population_ncpus`,
-`--amplicon_clustering_pop_clustering_extra_args`, `--amplicon_sample_key_fnp`,
+`--illumina_clustering_pop_clustering_extra_args`, `--amplicon_sample_key_fnp`,
 `--amplicon_samples_keep_file` (see [Processing only some samples](#processing-only-some-samples)),
 `--illumina_clustering_filter_extracted_reads`, `--illumina_clustering_ref_seqs_dir`.
 
@@ -269,7 +269,8 @@ row per input and, for pooled inputs, per barcode:
 - `sample` (required) is the final sample name. **A sample on more than one row has replicates**,
   which are clustered separately and combined during population clustering (by default a haplotype
   has to be found in every replicate that passes `--*_clustering_min_sample_read_count`, give
-  `--runsRequired` in `--amplicon_clustering_pop_clustering_extra_args` to change that).
+  `--runsRequired` in `--illumina_clustering_pop_clustering_extra_args` /
+  `--nanopore_clustering_pop_clustering_extra_args` to change that).
 - `replicate` (optional) names the replicate. Left blank it's the sample name when the sample has
   one row, otherwise the input name plus the barcodes, which can't collide.
 - `fbarcode`/`rbarcode` (optional) are the MIDs of each sample pooled in the input (`rbarcode` only

@@ -442,10 +442,15 @@
             "type": "boolean",
             "description": "quarto render the dashboard for nanopore"
         },
-        "amplicon_clustering_pop_clustering_extra_args": {
+        "illumina_clustering_pop_clustering_extra_args": {
             "type": "string",
-            "default": "--removeOneSampOnlyOneOffHaps --excludeCommonlyLowFreqHaplotypes --excludeLowFreqOneOffs --rescueExcludedOneOffLowFreqHaplotypes --excludeLowFreqKmerContained --rescueExcludedKmerContainedHaplotypes --excludeLowFreqRepeatVariants --rescueExcludedRepeatVariantHaplotypes",
-            "description": "the arguments to give the amplicon population clustering for both nanopore/illumina"
+            "default": "--removeOneSampOnlyOneOffHaps --oneSampOnlyOneOffHapsFrac 0.25 --excludeCommonlyLowFreqHaplotypes --excludeLowFreqOneOffs --rescueExcludedOneOffLowFreqHaplotypes --excludeLowFreqKmerContained --rescueExcludedKmerContainedHaplotypes --excludeLowFreqRepeatVariants --rescueExcludedRepeatVariantHaplotypes",
+            "description": "the arguments to give the Illumina population clustering (SeekDeep processClusters), by default the population filters with --oneSampOnlyOneOffHapsFrac 0.25"
+        },
+        "nanopore_clustering_pop_clustering_extra_args": {
+            "type": "string",
+            "default": "--removeOneSampOnlyOneOffHaps --oneSampOnlyOneOffHapsFrac 0.15 --excludeCommonlyLowFreqHaplotypes --excludeLowFreqOneOffs --rescueExcludedOneOffLowFreqHaplotypes --excludeLowFreqKmerContained --rescueExcludedKmerContainedHaplotypes --excludeLowFreqRepeatVariants --rescueExcludedRepeatVariantHaplotypes",
+            "description": "the arguments to give the nanopore population clustering (SeekDeep processClusters), by default the population filters with --oneSampOnlyOneOffHapsFrac 0.15"
         },
         "amplicon_clustering_test_number": {
             "type": "integer",

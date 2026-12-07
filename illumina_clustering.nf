@@ -8,6 +8,10 @@ workflow {
 
 main:
 
+    if (params.containsKey('amplicon_clustering_pop_clustering_extra_args')) {
+        error "--amplicon_clustering_pop_clustering_extra_args was split into --illumina_clustering_pop_clustering_extra_args and --nanopore_clustering_pop_clustering_extra_args, use the one for this workflow"
+    }
+
     //
     // Required params (for presence / non-blank checks only)
     //
