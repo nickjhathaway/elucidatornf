@@ -217,6 +217,11 @@
                     "type": "boolean",
                     "default": false,
                     "description": "prefix sample names with the top directory under --input_fastq_dir, e.g. run1/.../barcode01.bam becomes run1_barcode01, to keep the same barcodes from different runs apart"
+                },
+                "nanopore_merge_same_sample_inputs": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "merge input files that get the same sample name into one before extraction rather than stopping the run, e.g. the same library sequenced in several MinKNOW runs on one flow cell, which dorado demux writes as one folder per run"
                 }
             }
         },

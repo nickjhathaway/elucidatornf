@@ -18,6 +18,7 @@ include { MERGE_AMPLICON_PMOS } from '../../../modules/local/merge_amplicon_pmos
 include { AMPLICON_CREATE_DASHBOARDS } from "../../../modules/local/amplicon_create_dashboards/main.nf"
 include { WRITE_AMPLICON_SAMPLE_KEY } from "../../../modules/local/write_amplicon_sample_key/main.nf"
 include { SCAN_RAW_INPUT_SAMPLE_NAMES } from "../../../modules/local/scan_raw_input_sample_names/main.nf"
+include { MERGE_NANOPORE_SAMPLE_INPUTS } from "../../../modules/local/merge_nanopore_sample_inputs/main.nf"
 
 include { completionSummary } from '../../../subworkflows/nf-core/utils_nfcore_pipeline/main.nf'
 
@@ -214,14 +215,17 @@ Please correct the above issues and re-run.
     def input_recursive = params.nanopore_input_recursive.toString().toBoolean()
     def prefix_with_top_dir = params.nanopore_sample_name_prefix_top_dir.toString().toBoolean()
     def bam_sample_name_from_sm = params.nanopore_bam_sample_name_from_sm.toString().toBoolean()
+    def merge_same_sample_inputs = params.nanopore_merge_same_sample_inputs.toString().toBoolean()
 
     // name every input file up front (only bam headers are read) so sample name collisions,
-    // e.g. the same barcode from different runs, stop the run before the long extraction step
-    SCAN_RAW_INPUT_SAMPLE_NAMES(input_fastq_dir, "nanopore", input_recursive, prefix_with_top_dir, bam_sample_name_from_sm, meta_info_dir.toString())
+    // e.g. the same barcode from different runs, stop the run before the long extraction step,
+    // unless the files of a sample are to be merged (--nanopore_merge_same_sample_inputs)
+    SCAN_RAW_INPUT_SAMPLE_NAMES(input_fastq_dir, "nanopore", input_recursive, prefix_with_top_dir, bam_sample_name_from_sm, !merge_same_sample_inputs, meta_info_dir.toString())
 
+    // with merging on, a sample's files are all marked duplicate in the scan and are kept, one row per file
     def scanned_samples_ch = SCAN_RAW_INPUT_SAMPLE_NAMES.out.sample_names
         .splitCsv(header: true, sep: '\t')
-        .filter { row -> row.status == "ok" }
+        .filter { row -> row.status == "ok" || (merge_same_sample_inputs && row.status == "duplicate") }
 
     // sample key inputs are matched against the scanned names, which carry the top dir prefix when it's on,
     // so warn about entries that won't match anything rather than silently leaving those samples as is
@@ -269,8 +273,26 @@ Please correct the above issues and re-run.
             }
             rows
         }
-    def reads_input_ch = selected_samples_ch
-        .map { row -> tuple(file("${input_fastq_dir}/${row.file}"), row.sample) }
+    // a sample with several files (--nanopore_merge_same_sample_inputs) has them merged into one before extraction
+    def grouped_inputs_ch = selected_samples_ch
+        .map { row -> tuple(row.sample, row.file) }
+        .groupTuple()
+        .map { sample, files ->
+            def sorted_files = files.sort(false)
+            def bams = sorted_files.findAll { f -> f.endsWith(".bam") }
+            if (!bams.isEmpty() && bams.size() != sorted_files.size()) {
+                error "sample ${sample} has both .bam and .fastq(.gz) input files, which can't be merged: ${sorted_files.join(", ")}"
+            }
+            tuple(sample, sorted_files.collect { f -> file("${input_fastq_dir}/${f}") })
+        }
+        .branch { _sample, fnps ->
+            single: fnps.size() == 1
+            multiple: true
+        }
+    MERGE_NANOPORE_SAMPLE_INPUTS(grouped_inputs_ch.multiple)
+    def reads_input_ch = grouped_inputs_ch.single
+        .map { sample, fnps -> tuple(fnps[0], sample) }
+        .mix(MERGE_NANOPORE_SAMPLE_INPUTS.out.reads)
     if (samples_keep != null) {
         reads_input_ch = reads_input_ch.ifEmpty { error "None of the samples in --amplicon_samples_keep_file match an input sample in --input_fastq_dir (see ${meta_info_dir}/rawInputSampleNames.tsv)" }
     }

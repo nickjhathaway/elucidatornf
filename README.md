@@ -317,8 +317,16 @@ demux runs, point `--input_fastq_dir` at a directory holding each run's demux ou
 `--nanopore_sample_name_prefix_top_dir`, so
 `sup_Pool_1_Victoria_demux/.../barcode01/*.bam` becomes `sup_Pool_1_Victoria_demux_barcode01`.
 
+When the same library was sequenced in several MinKNOW runs on one flow cell (the run was stopped and
+restarted, or the flow cell flushed and reloaded), dorado demux of the combined reads writes a folder per
+run (`<experiment>/<sample>/<date>_<time>_<position>_<flowcell>_<run id>/bam_pass/barcode01/`), so each
+barcode has a file per run. `--nanopore_merge_same_sample_inputs` merges a sample's files into one before
+extraction (`samtools merge` for bams, concatenated for fastqs; a sample's files have to be all bam or
+all fastq).
+
 The names are worked out before extraction (only bam headers are read) and written to
-`meta/rawInputSampleNames.tsv`; if two input files would get the same name the run stops there.
+`meta/rawInputSampleNames.tsv`; if two input files would get the same name the run stops there, unless
+`--nanopore_merge_same_sample_inputs` is on, in which case they're `duplicate` in the table and merged.
 To check a directory ahead of time:
 
 ```bash
@@ -350,7 +358,7 @@ It can't be used with `--nanopore_trim_primers_fnp`.
 [Sample key](#sample-key-renaming-replicates-and-mids)), `--amplicon_samples_keep_file` (see
 [Processing only some samples](#processing-only-some-samples)),
 `--nanopore_bam_sample_name_from_sm`, `--nanopore_input_recursive`,
-`--nanopore_sample_name_prefix_top_dir`, `--nanopore_render_clustering_report`.
+`--nanopore_sample_name_prefix_top_dir`, `--nanopore_merge_same_sample_inputs`, `--nanopore_render_clustering_report`.
 
 ```bash
 nextflow run elucidatornf/nanopore_clustering.nf \
