@@ -22,6 +22,7 @@ Initial release of nickjhathaway/elucidatornf, created with the [nf-core](https:
 - `--nanopore_merge_same_sample_inputs` for `nanopore_clustering.nf`: input files that get the same sample name are merged into one before extraction (`MERGE_NANOPORE_SAMPLE_INPUTS`, `samtools merge` for bams) rather than stopping the run, e.g. a dorado demux of a flow cell whose MinKNOW run was restarted, which has a folder and file per run for each barcode
 - `--nanopore_trim_primers_fnp` for `nanopore_clustering.nf`: trim the reads of the amplified targets (`--primers_fnp`) to one or more regions per target, each marked off by its own primers
 - `nanopore_clustering.nf` no longer guesses `--primerWithinStart` from the input (`AMPLICON_CLUSTER_AUTO_SEEKDEEP_FLAG_GENERATOR`, still used for Illumina), reads are cut to their target before the primers are looked for so it isn't needed; `--nanopore_extractor_primer_within_start` still sets it. There's no `extractionReports/outSeekDeepExtractorFlags.txt` for nanopore runs anymore
+- `pathweaver_extract_regions.nf` runs PathWeaver `BamExtractPathwaysFromRegion` with `--ignoreFailedTrim`: a region whose contigs don't all span it keeps the spanning ones in `final/` and writes the rest to `partial/`, instead of sending the whole region to `partial/`. With a PathWeaver whose coverage re-estimate uses all contigs by default (`--doNotReEstimateCoverageWithAllContigs` turns that off), this matches the settings that scored best on the 8 targeted panels
 
 ### `Fixed`
 

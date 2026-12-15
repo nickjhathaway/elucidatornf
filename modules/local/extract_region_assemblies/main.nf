@@ -30,6 +30,7 @@ process EXTRACT_REGION_ASSEMBLIES {
 
     PathWeaver BamExtractPathwaysFromRegion \\
         --bamExtractTrimToRegion \\
+        --ignoreFailedTrim \\
         --bed ${bedfile_fnp} \\
         --genomeDir ${genome_dir_fnp} \\
         --primaryGenome ${primary_genome} \\
