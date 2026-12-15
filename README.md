@@ -19,6 +19,7 @@ need directly. `main.nf` is only a helper that lists the available workflows
 | `illumina_read_qc.nf` | Illumina amplicon read QC only, what every read pair is and where unexpected products came from |
 | `nanopore_clustering.nf` | Nanopore amplicon clustering (SeekDeep) |
 | `pathweaver_extract_regions.nf` | PathWeaver targeted region extraction + population clustering |
+| `multigene_kmer_extraction.nf` | Sort reads into gene/gene-family sets by unique k-mers, optionally PathWeaver-assemble chosen sets (cached by input md5) |
 | `wgs_preprocess_pf.nf` | WGS read preprocessing / host filtering (*P. falciparum*) |
 | `wgs_host_depletion_pf.nf` | Host read removal only, for submitting otherwise-raw reads |
 | `rnaseq_process_pf.nf` | RNA-seq processing + deconvolution (*P. falciparum*) |
@@ -444,6 +445,96 @@ nextflow run elucidatornf/pathweaver_extract_regions.nf \
       --do_variant_calling \
       --meta_fnp /data/pf/metadata/meta.tab.txt \
       --render_pw_report \
+      -profile <docker/singularity/apptainer/.../institute>
+```
+
+### Multigene k-mer extraction — `multigene_kmer_extraction.nf`
+
+Sorts each sample's reads into the sets of a k-mer table (`elucidator extractByCountingUniqKmersFromSets`),
+then optionally assembles chosen sets with PathWeaver (`SeqsExtractPathways`). Both steps are cached in
+`--outdir` by content, so the same output dir can be reused across runs: a first run can extract only, and a
+later run with `--mke_pathweaver_gene_sets` assembles whatever is missing.
+
+**Required:** `--outdir`, the k-mer sets, and one input. The k-mer sets are either:
+
+- `--mke_kmer_set_dir`, a directory made by `elucidator findUniqKmersFromGenomeSubRegionsMultiple --dout`
+  (`kmerSets.tsv.gz`, `nonUniqueKmers_kmerSets.tsv.gz`, `regions.tsv`, `beds/<set>.bed`, `refs/<set>.fasta`,
+  `setInfo.tsv`), **or**
+- `--mke_kmer_table`, a table built some other way, with `--mke_kmer_refs_dir` if you have `<set>.fasta`
+  references for it.
+
+The input is:
+
+- `--bams_dir` (with `--bams_file_ending`, default `.sorted.bam`; every BAM needs a `<bam>.bai`), **or**
+- `--input_fastq_dir` — paired `*_R1/_R2` or `*_1/_2` `.fastq.gz`.
+
+**Key options** (see [`conf/params/multigene_kmer_extraction.config`](conf/params/multigene_kmer_extraction.config)):
+
+| Option | Default | |
+| --- | --- | --- |
+| `--mke_samples_file` | all inputs | only these samples (one per line) |
+| `--mke_extraction_small_len_cut_off` | `50` | reads shorter than this aren't sorted |
+| `--mke_extraction_write_undetermined` | `false` | keep the reads matching no set; otherwise they are deleted once the extraction is done |
+| `--mke_extraction_extra_args` | | more extraction arguments |
+| `--mke_pathweaver_gene_sets` | `''` (extract only) | sets to assemble, comma separated, e.g. `pfmsp1,pfmsp2,rifinsExon2` |
+| `--mke_pathweaver_args` | `--headlessTailessLenCutOff 100 --trimAllShortTips --autoDetermineKCuts --autoDetermineKCutsOnNodeCount --trimEnds` | PathWeaver arguments for every set |
+| `--mke_pathweaver_ref_trim` | `true` | trim single-copy sets to their reference (below) |
+| `--mke_pathweaver_ref_args` | `--headlessTailessLenCutOff 100 --trimAllShortTips --autoDetermineKCuts --autoDetermineKCutsOnNodeCount --trimEachIteration` | PathWeaver arguments for those sets |
+| `--mke_pathweaver_gene_overrides` | | per-set overrides (below) |
+
+`nonUniqueKmers_<table name>` beside the k-mer table is used when present. A sample with no reads for a set
+is skipped for that set.
+
+**Reference trimming.** A set whose `refs/<set>.fasta` holds one sequence (a single-copy gene such as
+`pfmsp1`) is assembled with `--ref <that fasta>` and `--mke_pathweaver_ref_args`, which trims the contigs to the
+reference's ends; their headers carry `trimStatus=true` when both ends were found. Sets with several sequences
+there (families such as `rifinsExon2`) and sets with no reference keep `--mke_pathweaver_args`. So a bare
+`--mke_kmer_table` without `--mke_kmer_refs_dir` trims nothing to a reference.
+
+**Per-set overrides** replace that choice for a set. They are a tab-separated file with a header holding `gene` and any of `args` (replaces
+`--mke_pathweaver_args` for that set; empty keeps the default), `ref` (fasta passed as `--ref`, e.g. the 3D7
+gene to trim single-copy genes to) and `hmm` (HMMER3 models passed as `--hmmModelFnp`):
+
+```
+gene	args	ref	hmm
+pfmsp1		/refs/msp1_3D7.fasta
+```
+
+**Caching.** A sample is extracted again only when its cache key changes: the md5 of the k-mer table, of its
+non-unique table, of the input (the `.bai` of a BAM, both fastqs otherwise) and the extraction arguments
+(threads aside). Fastq md5s are computed once and reused while a fastq keeps its size and modification
+time. A set is assembled again when the sample's extraction key, the PathWeaver arguments or the override's
+ref/hmm file changes. Each result dir holds `cache_key.json` (the key and what went into it) and
+`cache_outputs.tsv` (its files and sizes); a dir with a missing or wrong-sized file is redone.
+
+Outputs, under `--outdir`:
+
+| Path | Contents |
+| --- | --- |
+| `kmer_extraction/<sample>/finalExtraction/<set>{_R1,_R2,}.fastq.gz` | the sorted reads of each set (paired and unpaired) |
+| `kmer_extraction/<sample>/{extractionCounts,multihitCounts,inversePairsCounts}.tab.txt` | the sample's counts |
+| `kmer_extraction_counts/*.tsv` | the count tables of every sample in the run |
+| `pathweaver/<set>/<sample>/` | `output.fasta`, `output_aboveCutOff.fasta`, `outputInfo_aboveCutOff.tab.txt`, `optimizationInfoBest.json`, `extractionLog.json`, run log |
+| `pathweaver/<set>_output{,_aboveCutOff}.fasta` | the contigs of every sample in the run |
+
+```bash
+# the k-mer sets, from a table of set<TAB>bed (about 1.5 min and 1.3 GB for P. falciparum)
+elucidator findUniqKmersFromGenomeSubRegionsMultiple \
+      --bedFnp bedRegions.tsv --genomeFnp Pf3D7.fasta --dout kmerSets/multicopyGenesAndRestGenome
+
+# extraction only
+nextflow run elucidatornf/multigene_kmer_extraction.nf \
+      --bams_dir /data/pf/bams \
+      --mke_kmer_set_dir kmerSets/multicopyGenesAndRestGenome \
+      --outdir multigene_extraction \
+      -profile <docker/singularity/apptainer/.../institute>
+
+# later, same outdir: assemble chosen sets (extraction is reused)
+nextflow run elucidatornf/multigene_kmer_extraction.nf \
+      --bams_dir /data/pf/bams \
+      --mke_kmer_set_dir kmerSets/multicopyGenesAndRestGenome \
+      --mke_pathweaver_gene_sets pfmsp1,pfmsp2,pfmsp3,rifinsExon2 \
+      --outdir multigene_extraction \
       -profile <docker/singularity/apptainer/.../institute>
 ```
 

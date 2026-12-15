@@ -26,6 +26,7 @@ workflow {
     nanopore_clustering.nf          Nanopore amplicon clustering (SeekDeep)
     mipwrangler.nf                  Molecular inversion probe (MIP) analysis (MIPWrangler), writes a PMO
     pathweaver_extract_regions.nf   PathWeaver region extraction + population clustering
+    multigene_kmer_extraction.nf    Multigene k-mer read sorting + optional PathWeaver assembly per set
     wgs_preprocess_pf.nf            WGS preprocessing (P. falciparum)
     rnaseq_process_pf.nf            RNA-seq processing (P. falciparum)
     index_genomes.nf                Index a directory of genomes

@@ -184,3 +184,67 @@ process COMBINE_KMER_EXTRACTION_COUNTS {
     done
     """
 }
+
+
+// Multigene k-mer extraction of one sample (multigene_kmer_extraction.nf): sorts a BAM's reads,
+// or a pair of fastqs, into the sets of the k-mer table. The sample's whole result dir is
+// published as one, so a redone sample leaves nothing of its earlier result behind, and it ends
+// with the cache sidecars (see lib/KmerExtractionCache.groovy), cache_key.json written last.
+process KMER_SET_EXTRACT {
+
+    tag "${sample_id} kmer set extract"
+    label 'process_medium_low_memory'
+    publishDir { "${pub_dir}" }, mode: 'copy', overwrite: true
+
+    input:
+    // reads: the BAM, or [R1, R2] when input_type is fastq
+    tuple val(sample_id), path(reads, stageAs: 'input/*'), val(input_type), path(kmer_table), path(non_unique_kmer_table), val(extraction_args), val(write_undetermined), val(cache_key_json), val(pub_dir)
+
+    output:
+    tuple val(sample_id), path("${sample_id}"), emit: sample_dir
+
+    script:
+    def read_files = reads instanceof List ? reads : [reads]
+    // one line of JSON, single-quoted for the shell
+    def key_json = cache_key_json.toString().replace("'", "'\\''")
+    def input_args = input_type == 'bam'
+        ? "--bamFnp ${read_files[0]}"
+        : "--fastq1gz ${read_files[0]} --fastq2gz ${read_files[1]}"
+    """
+    elucidator extractByCountingUniqKmersFromSets \\
+        ${input_args} \\
+        --sampleName ${sample_id} \\
+        --kmerTable ${kmer_table} \\
+        --dout ${sample_id} \\
+        --overWriteDir \\
+        --numThreads ${task.cpus} \\
+        ${extraction_args}
+
+    # the final pass always writes the reads matching no set, which can be large
+    if ${write_undetermined ? 'false' : 'true'}; then
+        rm -f ${sample_id}/finalExtraction/undetermined*.fastq.gz
+    fi
+
+    printf '%s\\n' '${key_json}' > ${sample_id}/cache_key.json.tmp
+    write_cache_outputs.sh ${sample_id}
+    mv ${sample_id}/cache_key.json.tmp ${sample_id}/cache_key.json
+    """
+
+    stub:
+    def key_json = cache_key_json.toString().replace("'", "'\\''")
+    """
+    mkdir -p ${sample_id}/finalExtraction
+    for set_name in pfmsp1 rifinsExon2; do
+        echo | gzip > ${sample_id}/finalExtraction/\${set_name}_R1.fastq.gz
+        echo | gzip > ${sample_id}/finalExtraction/\${set_name}_R2.fastq.gz
+        echo | gzip > ${sample_id}/finalExtraction/\${set_name}.fastq.gz
+    done
+    for tab in extractionCounts multihitCounts inversePairsCounts; do
+        printf 'iteration\\tsample\\n' > ${sample_id}/\${tab}.tab.txt
+        printf 'initial\\t${sample_id}\\n' >> ${sample_id}/\${tab}.tab.txt
+    done
+    printf '%s\\n' '${key_json}' > ${sample_id}/cache_key.json.tmp
+    write_cache_outputs.sh ${sample_id}
+    mv ${sample_id}/cache_key.json.tmp ${sample_id}/cache_key.json
+    """
+}

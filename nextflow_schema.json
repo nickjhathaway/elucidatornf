@@ -177,6 +177,73 @@
             },
             "required": ["bams_dir"]
         },
+        "multigene_kmer_extraction": {
+            "title": "Multigene k-mer extraction",
+            "type": "object",
+            "description": "multigene_kmer_extraction.nf: sort reads into the sets of a k-mer table, then optionally assemble chosen sets with PathWeaver; input is --bams_dir or --input_fastq_dir",
+            "default": "",
+            "properties": {
+                "mke_kmer_set_dir": {
+                    "type": "string",
+                    "format": "directory-path",
+                    "description": "k-mer sets from elucidator findUniqKmersFromGenomeSubRegionsMultiple --dout: kmerSets.tsv.gz, nonUniqueKmers_kmerSets.tsv.gz and refs/<set>.fasta; give this or --mke_kmer_table"
+                },
+                "mke_kmer_table": {
+                    "type": "string",
+                    "format": "file-path",
+                    "description": "k-mer table of the sets to sort reads into (set<TAB>kmer); nonUniqueKmers_<table name> beside it is used too. Give this or --mke_kmer_set_dir"
+                },
+                "mke_kmer_refs_dir": {
+                    "type": "string",
+                    "format": "directory-path",
+                    "description": "with --mke_kmer_table: a directory of <set>.fasta references for reference trimming"
+                },
+                "mke_samples_file": {
+                    "type": "string",
+                    "format": "file-path",
+                    "description": "only these samples (one per line, first column), otherwise every input found"
+                },
+                "mke_extraction_small_len_cut_off": {
+                    "type": "integer",
+                    "default": 50,
+                    "description": "reads shorter than this are not sorted (--smallLenCutOff); part of the cache key"
+                },
+                "mke_extraction_write_undetermined": {
+                    "type": "boolean",
+                    "description": "keep the reads that matched no set (finalExtraction/undetermined*.fastq.gz), otherwise they are deleted after the extraction (the iterations still use them); part of the cache key"
+                },
+                "mke_extraction_extra_args": {
+                    "type": "string",
+                    "default": "",
+                    "description": "more elucidator extractByCountingUniqKmersFromSets arguments; part of the cache key"
+                },
+                "mke_pathweaver_gene_sets": {
+                    "type": "string",
+                    "default": "",
+                    "description": "sets of the k-mer table to assemble with PathWeaver, comma separated; empty extracts only. A sample with no reads for a set is skipped for it"
+                },
+                "mke_pathweaver_args": {
+                    "type": "string",
+                    "default": "--headlessTailessLenCutOff 100 --trimAllShortTips --autoDetermineKCuts --autoDetermineKCutsOnNodeCount --trimEnds",
+                    "description": "PathWeaver SeqsExtractPathways arguments; inputs, --revCompMate, output, threads and sample name are set by the pipeline. Part of the cache key"
+                },
+                "mke_pathweaver_ref_trim": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "assemble sets whose refs/<set>.fasta has one sequence (single-copy genes) with --ref and --mke_pathweaver_ref_args, trimming contigs to the reference"
+                },
+                "mke_pathweaver_ref_args": {
+                    "type": "string",
+                    "default": "--headlessTailessLenCutOff 100 --trimAllShortTips --autoDetermineKCuts --autoDetermineKCutsOnNodeCount --trimEachIteration",
+                    "description": "PathWeaver arguments for the reference-trimmed sets (no --trimEnds, so the ends are not cut before trimming). Part of the cache key"
+                },
+                "mke_pathweaver_gene_overrides": {
+                    "type": "string",
+                    "format": "file-path",
+                    "description": "per-set overrides, a tab-separated file with a header: gene, and any of args (replaces --mke_pathweaver_args for that set), ref (fasta passed as --ref) and hmm (HMMER3 models passed as --hmmModelFnp); a row replaces the reference trimming for its set"
+                }
+            }
+        },
         "nanopore_clustering": {
             "title": "Nanopore Clustering",
             "type": "object",
@@ -349,6 +416,9 @@
         },
         {
             "$ref": "#/$defs/pathweaver_regions"
+        },
+        {
+            "$ref": "#/$defs/multigene_kmer_extraction"
         },
         {
             "$ref": "#/$defs/nanopore_clustering"

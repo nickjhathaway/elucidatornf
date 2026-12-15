@@ -62,3 +62,77 @@ process PATHWEAVER_ASSEMBLE_SORTED {
     touch ${gene}_output_aboveCutOff.fasta
     """
 }
+
+
+// PathWeaver assembly of one set of a sample's multigene k-mer extraction (multigene_kmer_extraction.nf).
+// The arguments come in whole (the default or the set's override); a reference (--ref) and HMM
+// models (--hmmModelFnp) are staged when the set's override gives them, [] otherwise. The result
+// dir is published as one and ends with the cache sidecars, cache_key.json written last.
+process PATHWEAVER_ASSEMBLE_KMER_SET {
+
+    tag "${sample_id} ${gene} PathWeaver"
+    label 'process_medium_low_memory'
+    publishDir { "${pub_dir}" }, mode: 'copy', overwrite: true
+
+    input:
+    // singles: the set's unpaired reads, [] when there are none
+    tuple val(sample_id), val(gene), path(r1, stageAs: 'reads/*'), path(r2, stageAs: 'reads/*'), path(singles, stageAs: 'reads/*'), path(ref, stageAs: 'ref/*'), path(hmm, stageAs: 'hmm/*'), val(pw_args), val(cache_key_json), val(pub_dir)
+
+    output:
+    tuple val(sample_id), val(gene), path("${sample_id}"), emit: assembly_dir
+
+    script:
+    def singles_arg = singles ? "--fastq ${singles}" : ''
+    def ref_arg = ref ? "--ref ${ref}" : ''
+    def hmm_arg = hmm ? "--hmmModelFnp ${hmm}" : ''
+    // one line of JSON, single-quoted for the shell
+    def key_json = cache_key_json.toString().replace("'", "'\\''")
+    """
+    PathWeaver SeqsExtractPathways \\
+        ${singles_arg} \\
+        --fastq1 ${r1} \\
+        --fastq2 ${r2} \\
+        --revCompMate \\
+        --dout pw \\
+        --overWriteDir \\
+        --numThreads ${task.cpus} \\
+        --sampName ${sample_id} \\
+        ${ref_arg} \\
+        ${hmm_arg} \\
+        ${pw_args}
+
+    # keep the contigs and their info, not the reads PathWeaver writes beside them
+    mkdir ${sample_id}
+    for f in output.fasta output_aboveCutOff.fasta outputInfo_aboveCutOff.tab.txt optimizationInfoBest.json; do
+        if [ -f "pw/${sample_id}/\${f}" ]; then
+            cp "pw/${sample_id}/\${f}" ${sample_id}/
+        fi
+    done
+    for f in pw/extractionLog.json pw/runLog_*; do
+        if [ -f "\${f}" ]; then
+            cp "\${f}" ${sample_id}/
+        fi
+    done
+    # nothing assembled leaves no fasta at all
+    for f in output.fasta output_aboveCutOff.fasta; do
+        if [ ! -f "${sample_id}/\${f}" ]; then
+            touch "${sample_id}/\${f}"
+        fi
+    done
+
+    printf '%s\\n' '${key_json}' > ${sample_id}/cache_key.json.tmp
+    write_cache_outputs.sh ${sample_id}
+    mv ${sample_id}/cache_key.json.tmp ${sample_id}/cache_key.json
+    """
+
+    stub:
+    def key_json = cache_key_json.toString().replace("'", "'\\''")
+    """
+    mkdir ${sample_id}
+    printf '>contig0[sample=${sample_id}]\\nACGT\\n' > ${sample_id}/output.fasta
+    cp ${sample_id}/output.fasta ${sample_id}/output_aboveCutOff.fasta
+    printf '%s\\n' '${key_json}' > ${sample_id}/cache_key.json.tmp
+    write_cache_outputs.sh ${sample_id}
+    mv ${sample_id}/cache_key.json.tmp ${sample_id}/cache_key.json
+    """
+}
