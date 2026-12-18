@@ -63,14 +63,18 @@ workflow ILLUMINA_READ_QC {
     def samples_keep = SampleSelection.load(params.amplicon_samples_keep_file)
     def input_recursive = params.illumina_input_recursive.toString().toBoolean()
     def strip_suffix = params.illumina_strip_sample_suffix.toString().toBoolean()
-    errors += IlluminaInput.validate(input_fastq_dir, input_recursive, strip_suffix, sample_key.keySet(),
-        { name -> SampleSelection.selectsInput(samples_keep, sample_key, name) })
+    def keep_input = { name -> SampleSelection.selectsInput(samples_keep, sample_key, name) }
+    errors += IlluminaInput.validate(input_fastq_dir, input_recursive, strip_suffix, sample_key.keySet(), keep_input)
+    def missing_input = IlluminaInput.missingInputMessage(input_fastq_dir, input_recursive, strip_suffix, sample_key.keySet(), false, keep_input)
+    if (missing_input) {
+        errors << missing_input
+    }
     errors += ReadQc.validate(params, genome_dir, SampleSelection.filterKey(samples_keep, sample_key))
 
     // without --illumina_clustering_paired_end_length the target info gets the read length guessed the same way as
     // illumina_clustering.nf, but every sample is still QCed
     def target_info_read_length = paired_end_length
-    if (target_info_dir == null && !paired_end_length && input_fastq_dir.isDirectory()) {
+    if (target_info_dir == null && !paired_end_length && input_fastq_dir.isDirectory() && !missing_input) {
         def pairs = IlluminaInput.samplePairs(input_fastq_dir, input_recursive, strip_suffix, sample_key.keySet())
             .findAll { name, _fastqs -> SampleSelection.selectsInput(samples_keep, sample_key, name) }
         def choice = IlluminaReadLength.choose(IlluminaReadLength.measure(pairs),

@@ -630,8 +630,8 @@
         },
         "illumina_input_recursive": {
             "type": "boolean",
-            "default": false,
-            "description": "search --input_fastq_dir recursively for the paired fastqs, the sample names (file names minus _R1/_R2) have to be unique across the subdirectories"
+            "default": true,
+            "description": "search --input_fastq_dir recursively for the fastqs, the sample names (file names minus _R1/_R2) have to be unique across the subdirectories, false only searches the top level"
         },
         "illumina_single_end": {
             "type": "boolean",

@@ -19,17 +19,24 @@ include { RUN_WGS_PREPROCESS_PLASMODIUM } from './subworkflows/local/WGS/run_wgs
 workflow {
 
 main:
-    def required = [
-        'input_fastq_dir', 'outdir',
+    // each reference file from its own flag, else from --plasmodium_resource_dir
+    def resources = PlasmodiumResources.resolve(params, { path -> file(path) })
+    if (resources.errors) {
+        error "--plasmodium_resource_dir is not usable:\n  ${resources.errors.join('\n  ')}"
+    }
+    def ref_files = resources.files
+
+    def missing = ['input_fastq_dir', 'outdir'].findAll { name -> params[name] == null }
+    missing += [
         'wgs_host1_filter_genome_fasta_fnp', 'wgs_host1_filter_contigs_fnp',
         'wgs_host2_filter_genome_fasta_fnp', 'wgs_host2_filter_contigs_fnp',
         'plasmodium_species_table', 'species_separation_genome_fasta_fnp', 'species_separation_contig_labels_fnp']
-    def missing = required.findAll { name -> params[name] == null }
-    if (params.species_calls == null && params.species_screen_db_dir == null) {
+        .findAll { name -> ref_files[name] == null }
+    if (params.species_calls == null && ref_files.species_screen_db_dir == null) {
         missing << 'species_screen_db_dir (or species_calls)'
     }
     if (missing) {
-        error "flags ${missing.collect { name -> '--' + name }.join(', ')} must be specified!"
+        error "flags ${missing.collect { name -> '--' + name }.join(', ')} must be specified! --plasmodium_resource_dir gives all the reference files"
     }
     if (!((params.wgs_separate_species as String) in ['auto', 'always', 'never'])) {
         error "--wgs_separate_species must be auto, always or never, not ${params.wgs_separate_species}"
@@ -39,25 +46,19 @@ main:
     }
 
     // species -> final reference
-    def species_refs = [:]
-    file(params.plasmodium_species_table as String, checkIfExists: true)
-        .splitCsv(header: true, sep: '\t')
-        .each { row ->
-            if (row.species == null || row.final_genome_fasta == null) {
-                error "--plasmodium_species_table needs the columns species and final_genome_fasta"
-            }
-            species_refs[row.species as String] = file(row.final_genome_fasta as String, checkIfExists: true)
-        }
+    def species_refs = PlasmodiumResources
+        .speciesRefs(file(ref_files.plasmodium_species_table, checkIfExists: true))
+        .collectEntries { species, fasta -> [species, file(fasta, checkIfExists: true)] }
 
     // both or neither: the contaminant filter genome (its .mmi and bwa index beside it) and its contaminant contig list
     def contam_fasta = file('NO_CONTAM_FILTER')
     def contam_contigs = file('NO_CONTAM_FILTER_CONTIGS')
-    if ((params.wgs_contam_filter_genome_fasta_fnp == null) != (params.wgs_contam_filter_contigs_fnp == null)) {
+    if ((ref_files.wgs_contam_filter_genome_fasta_fnp == null) != (ref_files.wgs_contam_filter_contigs_fnp == null)) {
         error "--wgs_contam_filter_genome_fasta_fnp and --wgs_contam_filter_contigs_fnp go together"
     }
-    if (params.wgs_contam_filter_genome_fasta_fnp != null) {
-        contam_fasta = file(params.wgs_contam_filter_genome_fasta_fnp as String, checkIfExists: true)
-        contam_contigs = file(params.wgs_contam_filter_contigs_fnp as String, checkIfExists: true)
+    if (ref_files.wgs_contam_filter_genome_fasta_fnp != null) {
+        contam_fasta = file(ref_files.wgs_contam_filter_genome_fasta_fnp, checkIfExists: true)
+        contam_contigs = file(ref_files.wgs_contam_filter_contigs_fnp, checkIfExists: true)
         def contam_mmi = (contam_fasta.toString()).replaceFirst(/\.(fa|fasta|fna)(\.gz)?$/, '.mmi')
         if (!file(contam_mmi).exists()) {
             error "--wgs_contam_filter_genome_fasta_fnp needs its minimap2 index ${contam_mmi}"
@@ -71,7 +72,7 @@ main:
 
     def db_dir = file('NO_SCREEN_DB')
     if (params.species_calls == null) {
-        db_dir = file(params.species_screen_db_dir as String, checkIfExists: true)
+        db_dir = file(ref_files.species_screen_db_dir, checkIfExists: true)
         ['uniqueKmers.tsv.gz', 'breadthKmers_core.tsv.gz', 'matrix.tsv', 'genomeSizes.tsv'].each { name ->
             if (!file("${db_dir}/${name}").exists()) {
                 error "--species_screen_db_dir ${db_dir} has no ${name}"
@@ -84,13 +85,13 @@ main:
     RUN_WGS_PREPROCESS_PLASMODIUM(
         file(params.input_fastq_dir as String),
         params.outdir as String,
-        file(params.wgs_host1_filter_genome_fasta_fnp as String, checkIfExists: true),
-        file(params.wgs_host1_filter_contigs_fnp as String, checkIfExists: true),
-        file(params.wgs_host2_filter_genome_fasta_fnp as String, checkIfExists: true),
-        file(params.wgs_host2_filter_contigs_fnp as String, checkIfExists: true),
+        file(ref_files.wgs_host1_filter_genome_fasta_fnp, checkIfExists: true),
+        file(ref_files.wgs_host1_filter_contigs_fnp, checkIfExists: true),
+        file(ref_files.wgs_host2_filter_genome_fasta_fnp, checkIfExists: true),
+        file(ref_files.wgs_host2_filter_contigs_fnp, checkIfExists: true),
         species_refs,
-        file(params.species_separation_genome_fasta_fnp as String, checkIfExists: true),
-        file(params.species_separation_contig_labels_fnp as String, checkIfExists: true),
+        file(ref_files.species_separation_genome_fasta_fnp, checkIfExists: true),
+        file(ref_files.species_separation_contig_labels_fnp, checkIfExists: true),
         db_dir,
         contam_fasta,
         contam_contigs)

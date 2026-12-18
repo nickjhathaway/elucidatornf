@@ -116,10 +116,63 @@ class IlluminaInput {
         fastqsBySample[sample] << inputDir.relativize(p).toString()
       }
     }
-    def hint = strip ? ", --illumina_strip_sample_suffix false keeps the full names" : ""
-    return fastqsBySample.findAll { _sample, fastqs -> fastqs.size() > 1 }.collect { sample, fastqs ->
+    def repeated = fastqsBySample.findAll { _sample, fastqs -> fastqs.size() > 1 }
+    def hint = (strip ? ", --illumina_strip_sample_suffix false keeps the full names" : "") + topLevelHint(repeated.values())
+    return repeated.collect { sample, fastqs ->
       "Sample name '${sample}' would be given to more than one fastq in --input_fastq_dir with --illumina_single_end, rename them so they're unique (paired fastqs need the default paired end mode)${hint}: ${fastqs.sort().join(", ")}".toString()
     }
+  }
+
+/**
+* Why there's nothing to process in the input directory: no fastqs, fastqs that aren't named like pairs, fastqs only in
+* subdirectories that weren't searched, or none of them selected by the samples keep file
+*
+* @param keepSample whether a sample name is processed
+* @return the message, null when there are samples to process (or the directory doesn't exist, which is its own error)
+*/
+  static String missingInputMessage(Path inputDir, boolean recursive, boolean strip, Set<String> keyInputs, boolean singleEnd = false, Closure<Boolean> keepSample = { _name -> true }) {
+    if( !Files.isDirectory(inputDir) ) return null
+    def namesIn = { boolean searchAll ->
+      singleEnd ? singleEndSampleNames(inputDir, searchAll, strip, keyInputs) : sampleNames(inputDir, searchAll, strip, keyInputs)
+    }
+    def names = namesIn(recursive)
+    if( names ) {
+      if( names.any { name -> keepSample(name) } ) return null
+      return "None of the samples in --amplicon_samples_keep_file match the ${names.size()} samples found in --input_fastq_dir '${inputDir}', which are named like: ${names.take(3).join(", ")}".toString()
+    }
+    def wanted = singleEnd ? "fastqs" : "fastq pairs"
+    def searched = recursive ? "and its subdirectories" : "(only its top level was searched)"
+    def message = "No ${wanted} found in --input_fastq_dir '${inputDir}' ${searched}"
+    def inSubDirs = recursive ? 0 : namesIn(true).size()
+    if( inSubDirs > 0 ) {
+      return "${message}, but there are ${wanted} for ${inSubDirs} samples in its subdirectories, use --illumina_input_recursive true to search them".toString()
+    }
+    def naming = singleEnd ? "fastqs have to end in .fastq or .fastq.gz" :
+      "pairs have to be named <sample>_R1.fastq.gz/<sample>_R2.fastq.gz, <sample>_R1_001.fastq.gz/<sample>_R2_001.fastq.gz or <sample>_1.fastq.gz/<sample>_2.fastq.gz (.gz is optional)"
+    def others = fastqLikeFiles(inputDir, recursive)
+    if( !others ) {
+      return "${message}, it has no fastq files at all, check that it's the right directory; ${naming}".toString()
+    }
+    def hint = singleEnd ? "" : ". For one fastq per sample use --illumina_single_end true"
+    return "${message}, it has ${others.size()} other fastq file${others.size() == 1 ? "" : "s"} (e.g. ${others.take(3).join(", ")}); ${naming}${hint}".toString()
+  }
+
+  // anything that looks like a fastq, including extensions that aren't taken as input (.fq)
+  private static List<String> fastqLikeFiles(Path inputDir, boolean recursive) {
+    def found = [] as List<String>
+    def stream = Files.walk(inputDir, recursive ? Integer.MAX_VALUE : 1, FileVisitOption.FOLLOW_LINKS)
+    try {
+      stream.filter { Path p -> Files.isRegularFile(p) && p.fileName.toString() ==~ /(?i).+\.(fastq|fq)(\.gz)?$/ }
+        .each { Path p -> found << inputDir.relativize(p).toString() }
+    } finally {
+      stream.close()
+    }
+    return found.sort()
+  }
+
+  // for samples found more than once when some of their fastqs are in subdirectories
+  private static String topLevelHint(Collection<List<String>> fastqsBySample) {
+    return fastqsBySample.flatten().any { fastq -> fastq.contains("/") } ? ", --illumina_input_recursive false only searches the top level" : ""
   }
 
   private static void eachSingleEnd(Path inputDir, boolean recursive, Closure action) {
@@ -160,8 +213,9 @@ class IlluminaInput {
         pairsBySample[sample] << inputDir.relativize(p).toString()
       }
     }
-    def hint = strip ? ", lanes aren't combined and --illumina_strip_sample_suffix false keeps the full names" : ""
-    return pairsBySample.findAll { _sample, fastqs -> fastqs.size() > 1 }.collect { sample, fastqs ->
+    def repeated = pairsBySample.findAll { _sample, fastqs -> fastqs.size() > 1 }
+    def hint = (strip ? ", lanes aren't combined and --illumina_strip_sample_suffix false keeps the full names" : "") + topLevelHint(repeated.values())
+    return repeated.collect { sample, fastqs ->
       "Sample name '${sample}' would be given to more than one fastq pair in --input_fastq_dir, rename them so they're unique${hint}: ${fastqs.sort().join(", ")}".toString()
     }
   }

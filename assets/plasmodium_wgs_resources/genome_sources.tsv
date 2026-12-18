@@ -1,0 +1,54 @@
+group	name	organism	strain	accession	used_in	obtained_from	changes	citation_keys
+parasite	Pf3D7	Plasmodium falciparum	3D7	GCA_000002765.3	host_genomes,contam_filter,separation_genome,species_kmer_db,final_refs	VEuPathDB	none	gardner2002_pf3d7,alvarezjarreta2024_veupathdb
+parasite	Pf7G8	Plasmodium falciparum	7G8	BioProject PRJEB8808 (no assembly accession found)	host_genomes,contam_filter,separation_genome,species_kmer_db	VEuPathDB	31-mer blocks unique to it	otto2018_pf_longread,alvarezjarreta2024_veupathdb
+parasite	PfCD01	Plasmodium falciparum	CD01	GCA_900617135.1	host_genomes,contam_filter,separation_genome,species_kmer_db	VEuPathDB	31-mer blocks unique to it	otto2018_pf_longread,alvarezjarreta2024_veupathdb
+parasite	PfDd2	Plasmodium falciparum	Dd2	GCA_900632045.1	host_genomes,contam_filter,separation_genome,species_kmer_db	VEuPathDB	31-mer blocks unique to it	otto2018_pf_longread,alvarezjarreta2024_veupathdb
+parasite	PfGA01	Plasmodium falciparum	GA01	GCA_900632005.1	host_genomes,contam_filter,separation_genome,species_kmer_db	VEuPathDB	31-mer blocks unique to it	otto2018_pf_longread,alvarezjarreta2024_veupathdb
+parasite	PfGB4	Plasmodium falciparum	GB4	GCA_900632035.1	host_genomes,contam_filter,separation_genome,species_kmer_db	VEuPathDB	31-mer blocks unique to it	otto2018_pf_longread,alvarezjarreta2024_veupathdb
+parasite	PfGN01	Plasmodium falciparum	GN01	GCA_900631995.1	host_genomes,contam_filter,separation_genome,species_kmer_db	VEuPathDB	31-mer blocks unique to it	otto2018_pf_longread,alvarezjarreta2024_veupathdb
+parasite	PfHB3	Plasmodium falciparum	HB3	GCA_900631985.1	host_genomes,contam_filter,separation_genome,species_kmer_db	VEuPathDB	31-mer blocks unique to it	otto2018_pf_longread,alvarezjarreta2024_veupathdb
+parasite	PfIT	Plasmodium falciparum	IT	GCA_900632055.1	host_genomes,contam_filter,separation_genome,species_kmer_db	VEuPathDB	31-mer blocks unique to it	otto2018_pf_longread,alvarezjarreta2024_veupathdb
+parasite	PfKE01	Plasmodium falciparum	KE01	GCA_900631975.1	host_genomes,contam_filter,separation_genome,species_kmer_db	VEuPathDB	31-mer blocks unique to it	otto2018_pf_longread,alvarezjarreta2024_veupathdb
+parasite	PfKH01	Plasmodium falciparum	KH01	GCA_900632025.1	host_genomes,contam_filter,separation_genome,species_kmer_db	VEuPathDB	31-mer blocks unique to it	otto2018_pf_longread,alvarezjarreta2024_veupathdb
+parasite	PfKH02	Plasmodium falciparum	KH02	GCA_900632015.1	host_genomes,contam_filter,separation_genome,species_kmer_db	VEuPathDB	31-mer blocks unique to it	otto2018_pf_longread,alvarezjarreta2024_veupathdb
+parasite	PfSN01	Plasmodium falciparum	SN01	GCA_900632075.1	host_genomes,contam_filter,separation_genome,species_kmer_db	VEuPathDB	31-mer blocks unique to it	otto2018_pf_longread,alvarezjarreta2024_veupathdb
+parasite	PvP01	Plasmodium vivax	P01	GCA_900093555.2	host_genomes,contam_filter,separation_genome,species_kmer_db,final_refs	VEuPathDB	human-like and adapter sequence masked; 3 contigs dropped (not in final_refs)	auburn2016_pvp01,alvarezjarreta2024_veupathdb
+parasite	PvPAM	Plasmodium vivax	PAM (Pv01-19)	GCA_949152365.1	host_genomes,contam_filter,separation_genome,species_kmer_db	VEuPathDB	31-mer blocks unique to it; adapter sequence masked	demeulenaere2023_pvpam,alvarezjarreta2024_veupathdb
+parasite	PvW1	Plasmodium vivax	W1	GCA_914969965.1	host_genomes,contam_filter,separation_genome,species_kmer_db	VEuPathDB	31-mer blocks unique to it	minassian2021_pvw1,alvarezjarreta2024_veupathdb
+parasite	PmUG01	Plasmodium malariae	UG01	GCA_900090045.1	host_genomes,contam_filter,separation_genome,species_kmer_db,final_refs	VEuPathDB	none	rutledge2017_pm_po,alvarezjarreta2024_veupathdb
+parasite	PocGH01	Plasmodium ovale curtisi	GH01	GCA_900090035.2	host_genomes,contam_filter,separation_genome,species_kmer_db	VEuPathDB	1 contig dropped	rutledge2017_pm_po,alvarezjarreta2024_veupathdb
+parasite	Poc221	Plasmodium ovale curtisi	Poc221	GCA_060229945.1	host_genomes,contam_filter,separation_genome,species_kmer_db,final_refs	local copy of the published assembly	31-mer blocks unique to it; 54 contigs dropped (final_refs is the whole assembly)	higgins2024_poc221_pow222
+parasite	PowCR01	Plasmodium ovale wallikeri	CR01	GCA_900090025.2	host_genomes,contam_filter,separation_genome,species_kmer_db	VEuPathDB	none	rutledge2017_pm_po,alvarezjarreta2024_veupathdb
+parasite	Pow222	Plasmodium ovale wallikeri	Pow222	GCA_060229965.1	host_genomes,contam_filter,separation_genome,species_kmer_db,final_refs	local copy of the published assembly	31-mer blocks unique to it; 34 contigs dropped (not in final_refs); adapter sequence masked	higgins2024_poc221_pow222
+parasite	PkH	Plasmodium knowlesi	H	GCA_000006355.3	host_genomes,contam_filter,separation_genome,species_kmer_db,final_refs	VEuPathDB	9 contigs dropped (not in final_refs)	pain2008_pkh,alvarezjarreta2024_veupathdb
+parasite	MalayanPk1	Plasmodium knowlesi	Malayan Strain Pk1 (A+)	GCA_002140095.1; MF373419.1; MF373420.1	host_genomes,contam_filter,separation_genome,species_kmer_db	VEuPathDB	31-mer blocks unique to it	lapp2018_malayanpk1,alvarezjarreta2024_veupathdb
+human	T2T-CHM13v2.0	Homo sapiens	CHM13 (chrY: HG002)	GCF_009914755.1 (GCA_009914755.4)	host_genomes	NCBI	low-complexity sequence (bbmask window=80 entropy=0.70 ke=5) and regions simulated Plasmodium reads map to are masked	nurk2022_t2t_chm13,rhie2023_t2t_y
+human	GRCh38.p14	Homo sapiens	GRCh38.p14	GCF_000001405.40 (GCA_000001405.29)	host_genomes	NCBI	low-complexity sequence (bbmask window=80 entropy=0.70 ke=5) and regions simulated Plasmodium reads map to are masked	schneider2017_grch38
+mycoplasma	Mycoplasma_orale	Mycoplasma orale	NCTC10112	LR214940.1	host_genomes,contam_filter,species_kmer_db	NCBI	none	ncbi_lr214940
+mycoplasma	Mycoplasma_arginini	Mycoplasma arginini	HAZ145_1	AP014657.1	host_genomes,contam_filter,species_kmer_db	NCBI	none	hata2015_mycoplasma_arginini
+reagent contaminant	Ralstonia_pickettii_K288	Ralstonia pickettii	K-288	GCF_016466415.2	contam_filter	NCBI Datasets	none	ncbi_gcf_016466415
+reagent contaminant	Ralstonia_insidiosa	Ralstonia insidiosa	ATCC 49129	GCF_001663855.1	contam_filter	NCBI Datasets	none	xu2016_rinsidiosa
+reagent contaminant	Ralstonia_mannitolilytica	Ralstonia mannitolilytica	SN82F48	GCF_000954135.1	contam_filter	NCBI Datasets	none	ncbi_gcf_000954135
+reagent contaminant	Burkholderia_contaminans	Burkholderia contaminans	UnB1430	GCF_040215475.1	contam_filter	NCBI Datasets	none	ncbi_gcf_040215475
+reagent contaminant	Burkholderia_cepacia	Burkholderia cepacia	BC16	GCF_009586235.1	contam_filter	NCBI Datasets	none	ncbi_gcf_009586235
+reagent contaminant	Pseudomonas_aeruginosa_PAO1	Pseudomonas aeruginosa PAO1	PAO1	GCF_000006765.1	contam_filter	NCBI Datasets	none	stover2000_pao1
+reagent contaminant	Pseudomonas_fluorescens	Pseudomonas fluorescens	ATCC 13525	GCF_900215245.1	contam_filter	NCBI Datasets	none	ncbi_gcf_900215245
+reagent contaminant	Pseudomonas_putida	Pseudomonas putida NBRC 14164	NBRC 14164	GCF_000412675.1	contam_filter	NCBI Datasets	none	ohji2014_pputida
+reagent contaminant	Stutzerimonas_stutzeri	Stutzerimonas stutzeri	F2a	GCF_019704535.1	contam_filter	NCBI Datasets	none	inoue2021_pstutzeri_f2a
+reagent contaminant	Pseudomonas_sediminis	Pseudomonas sediminis	B10D7D	GCF_013409125.2	contam_filter	NCBI Datasets	none	hatmaker2020_pseudomonas_b10d7d
+reagent contaminant	Pseudomonas_sihuiensis	Pseudomonas sihuiensis	KCTC 32246	GCF_900106015.1	contam_filter	NCBI Datasets	none	ncbi_gcf_900106015
+reagent contaminant	Ectopseudomonas_oleovorans	Ectopseudomonas oleovorans	GD04132	GCF_029814875.1	contam_filter	NCBI Datasets	none	ncbi_gcf_029814875
+reagent contaminant	Ectopseudomonas_mendocina	Ectopseudomonas mendocina S5.2	S5.2	GCF_000733715.2	contam_filter	NCBI Datasets	none	ncbi_gcf_000733715
+reagent contaminant	Pandoraea_pnomenusa	Pandoraea pnomenusa	RB-44	GCF_000504585.2	contam_filter	NCBI Datasets	none	ee2014_pandoraea_rb44
+reagent contaminant	Achromobacter_xylosoxidans	Achromobacter xylosoxidans	FDAARGOS_1091	GCF_016728825.1	contam_filter	NCBI Datasets	none	sichtig2019_fda_argos
+reagent contaminant	Cupriavidus_pauculus	Cupriavidus pauculus	FDAARGOS_1472	GCF_019931045.1	contam_filter	NCBI Datasets	none	sichtig2019_fda_argos
+reagent contaminant	Stenotrophomonas_maltophilia	Stenotrophomonas maltophilia	ACYCa.6E	GCF_020641395.2	contam_filter	NCBI Datasets	none	cheung2022_smaltophilia
+reagent contaminant	Delftia_acidovorans	Delftia acidovorans SPH-1	SPH-1	GCF_000018665.1	contam_filter	NCBI Datasets	none	schleheck2004_delftia_sph1
+reagent contaminant	Acinetobacter_johnsonii	Acinetobacter johnsonii	CC	GCF_059447105.1	contam_filter	NCBI Datasets	none	ncbi_gcf_059447105
+reagent contaminant	Methylorubrum_extorquens	Methylorubrum extorquens DM4	DM4	GCF_000083545.1	contam_filter	NCBI Datasets	none	vuilleumier2009_mextorquens_dm4
+reagent contaminant	Sphingomonas_paucimobilis	Sphingomonas paucimobilis	FDAARGOS_908	GCF_016027095.1	contam_filter	NCBI Datasets	none	sichtig2019_fda_argos
+reagent contaminant	Bradyrhizobium_elkanii	Bradyrhizobium elkanii USDA 76	USDA 76	GCF_023278185.1	contam_filter	NCBI Datasets	none	joglekar2023_belkanii_usda76
+reagent contaminant	Cutibacterium_acnes	Cutibacterium acnes subsp. acnes	NBRC 107605	GCF_006739385.1	contam_filter	NCBI Datasets	none	ncbi_gcf_006739385
+reagent contaminant	Staphylococcus_epidermidis	Staphylococcus epidermidis	ATCC 14990	GCF_006094375.1	contam_filter	NCBI Datasets	none	ncbi_gcf_006094375
+reagent contaminant	Escherichia_coli_K12_MG1655	Escherichia coli str. K-12 substr. MG1655	K-12 substr. MG1655	GCF_000005845.2	contam_filter	NCBI Datasets	none	blattner1997_ecoli_k12,hayashi2006_ecoli_mg1655
+simulation only	Pf_Gambia	Plasmodium falciparum	33 of the Gambian assemblies	BioProject PRJNA1368450	species_kmer_db/matrix.tsv (counts only)	local copy	reads simulated from them to measure the assignment rate	nyarko2026_pf_gambia

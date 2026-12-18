@@ -21,10 +21,16 @@ include { BAM_SCREEN_EXTRACT; BAM_SCREEN_CALL } from './modules/local/bam_specie
 workflow {
 
 main:
-    if (params.bam_screen_input == null || params.outdir == null || params.species_screen_db_dir == null) {
-        error "flags '--bam_screen_input', '--outdir' and '--species_screen_db_dir' must be specified!"
+    // the k-mer database from its own flag, else from --plasmodium_resource_dir
+    def resources = PlasmodiumResources.resolve(params, { path -> file(path) })
+    if (resources.errors) {
+        error "--plasmodium_resource_dir is not usable:\n  ${resources.errors.join('\n  ')}"
     }
-    def db_dir = file(params.species_screen_db_dir as String, checkIfExists: true)
+    def db_dir_name = resources.files.species_screen_db_dir
+    if (params.bam_screen_input == null || params.outdir == null || db_dir_name == null) {
+        error "flags '--bam_screen_input', '--outdir' and '--species_screen_db_dir' (or '--plasmodium_resource_dir') must be specified!"
+    }
+    def db_dir = file(db_dir_name, checkIfExists: true)
     ['uniqueKmers.tsv.gz', 'breadthKmers_core.tsv.gz', 'matrix.tsv', 'genomeSizes.tsv'].each { name ->
         if (!file("${db_dir}/${name}").exists()) {
             error "--species_screen_db_dir ${db_dir} has no ${name}"

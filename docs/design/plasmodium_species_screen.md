@@ -234,6 +234,27 @@ species labels replace a contig prefix, so only the final reference is per speci
     has 13 mismatches, a 4 bp insertion and 1 bp and 123 bp deletions vs Pow222/PowML03. That sent Pow mito reads to Poc.
 - Params: `conf/params/wgs_plasmodium.config`.
 
+**One resource directory (2026-12-15).** `--plasmodium_resource_dir` replaces the 10 reference flags of the three species
+workflows (`lib/PlasmodiumResources.groovy`).
+- njh: `/tank/data/plasmodium/plasmodium_wgs_resources/v1` (42 GB, 32 GB on the compressed `/tank`), with the three zips to upload to
+  Zenodo beside it: `plasmodium_wgs_resources_v1.zip` (2.6 GB, everything but the bwa and minimap2 indexes) and
+  `plasmodium_wgs_resources_v1_human_bwa_indexes.zip` (7.6 GB, optional) and `plasmodium_wgs_resources_v1_human_minimap2_indexes.zip`
+  (11.3 GB, optional).
+- `setup_resource_dir.sh`, in the package, checks a download and builds the indexes it lacks, then compares them with the originals'
+  md5s. Tested in the elucidator image on njh: 11 min with the human bwa zip, 1 h 26 min without, byte-identical both times.
+  The human minimap2 indexes build in 1.5 min each but peak at 22 GB of memory (the same with 1 thread), against 12 GB for mapping with
+  them, so they have their own zip. `-w` builds on a local disk,
+  for a package on NFS.
+- `manifest.tsv` maps param to path, relative to the directory. Individual flags win. A genome and its contig list are taken from
+  the same place, never one from each.
+- Every file in `md5sum.txt`, indexes included, must exist, or the run stops at the start.
+- Built by `assets/plasmodium_wgs_resources/build_resource_dir.sh` from the directories in this doc. Copies are checked against the
+  md5s recorded when the genomes were built.
+- `genome_sources.tsv` (accession, use, changes, citation keys) and `references.bib` credit the sources. The Plasmodium and human
+  accessions were confirmed by comparing sequence lengths with NCBI. Pf7G8 (Otto 2018) has no assembly accession in NCBI or ENA.
+- The human genomes' low-complexity masking was `bbmask.sh window=80 entropy=0.70 ke=5`, for both (from
+  `wgs_processing_developmental.qmd` in elucidator's `development/WGS/`).
+
 ## Stage C: `wgs_preprocess_plasmodium.nf`
 
 ### C1. Host depletion

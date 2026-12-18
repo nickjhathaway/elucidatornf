@@ -144,6 +144,10 @@ workflow ILLUMINA_AMPLICON_CLUSTERING {
     errors += single_end ?
         IlluminaInput.validateSingleEnd(input_fastq_dir, input_recursive, strip_suffix, full_sample_key.keySet(), keep_input) :
         IlluminaInput.validate(input_fastq_dir, input_recursive, strip_suffix, full_sample_key.keySet(), keep_input)
+    def missing_input = IlluminaInput.missingInputMessage(input_fastq_dir, input_recursive, strip_suffix, full_sample_key.keySet(), single_end, keep_input)
+    if (missing_input) {
+        errors << missing_input
+    }
 
     // population clustering fails on samples that aren't in the meta, so check before any work is done
     def meta_problems = SampleMeta.validate(meta_fnp)
@@ -166,7 +170,7 @@ workflow ILLUMINA_AMPLICON_CLUSTERING {
     // excluded and a mix of read lengths stops the run (see lib/IlluminaReadLength.groovy)
     def read_lengths = [:]
     def read_length_choice = null
-    if (!single_end && !paired_end_length && input_fastq_dir.isDirectory()) {
+    if (!single_end && !paired_end_length && input_fastq_dir.isDirectory() && !missing_input) {
         def pairs = IlluminaInput.samplePairs(input_fastq_dir, input_recursive, strip_suffix, full_sample_key.keySet())
             .findAll { name, _fastqs -> SampleSelection.selectsInput(samples_keep, full_sample_key, name) }
         read_lengths = IlluminaReadLength.measure(pairs)

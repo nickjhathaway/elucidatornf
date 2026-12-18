@@ -101,8 +101,9 @@ nextflow run elucidatornf/illumina_clustering.nf \
 **Required:** `--input_fastq_dir`, `--primers_fnp`, `--genome_dir` and `--gff_dir` (or
 `--download_plasmodium_genomes`), `--outdir`.
 
-Only the top level of `--input_fastq_dir` is searched for the paired fastqs unless
-`--illumina_input_recursive true` is given (also applies to `illumina_read_qc.nf`). Samples are named
+`--input_fastq_dir` is searched recursively for the paired fastqs, e.g. a BaseSpace download with a
+folder per sample (`--illumina_input_recursive false` to only look at the top level, also applies to
+`illumina_read_qc.nf`), so it shouldn't hold the Nextflow work directory. Samples are named
 by the file name minus the Illumina suffix, like SeekDeep (`9_S390_R1_001.fastq.gz` is sample `9`,
 `--illumina_strip_sample_suffix false` keeps `9_S390`). Two fastq pairs getting the same name (the
 same file name in two subdirectories, or several lanes of a sample) is an error.
@@ -558,6 +559,28 @@ nextflow run elucidatornf/wgs_preprocess_pf.nf \
       --wgs_host2_filter_genome_fasta_fnp anopheles.fasta \
       --wgs_host2_filter_contigs_fnp anopheles_contigs.txt \
       --wgs_final_genome_fasta_fnp Pf3D7.fasta \
+      --outdir wgs_preprocessed \
+      -profile <docker/singularity/apptainer/.../institute>
+```
+
+### Species-aware WGS preprocessing — `wgs_preprocess_plasmodium.nf`
+
+Like `wgs_preprocess_pf.nf`, for any of *P. falciparum*, *P. vivax*, *P. malariae*, *P. ovale curtisi*,
+*P. ovale wallikeri* and *P. knowlesi*, including co-infections: each sample is screened for the species in it, and each
+species' reads are mapped to that species' reference under `<outdir>/<species>/`.
+
+**Required:** `--input_fastq_dir`, `--outdir` and `--plasmodium_resource_dir`, one directory with every reference file
+([setup, contents, sources and citations](assets/plasmodium_wgs_resources/README.md)). `plasmodium_species_screen.nf` (screen only) and
+`wgs_bam_species_screen.nf` (screen existing Pf BAMs, `--bam_screen_input`) take the same directory.
+
+The individual reference flags in [`conf/params/wgs_plasmodium.config`](conf/params/wgs_plasmodium.config),
+[`conf/params/species_screen.config`](conf/params/species_screen.config) and
+[`conf/params/wgs.config`](conf/params/wgs.config) override the directory. A genome and its contig list have to be given together.
+
+```bash
+nextflow run elucidatornf/wgs_preprocess_plasmodium.nf \
+      --input_fastq_dir fastq/ \
+      --plasmodium_resource_dir plasmodium_wgs_resources_v1 \
       --outdir wgs_preprocessed \
       -profile <docker/singularity/apptainer/.../institute>
 ```

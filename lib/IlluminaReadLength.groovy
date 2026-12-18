@@ -67,7 +67,8 @@ class IlluminaReadLength {
     def withReads = lengths.findAll { _sample, len -> len.length > 0 }
     def result = [length: 0, excluded: [] as List<String>, groups: [], warnings: [] as List<String>, error: null]
     if( withReads.isEmpty() ) {
-      result.error = "Couldn't guess the read length, none of the fastq pairs in --input_fastq_dir have reads in both mates, give --illumina_clustering_paired_end_length"
+      result.error = ("Couldn't guess the read length, ${lengths.size()} fastq pair${lengths.size() == 1 ? " was" : "s were"} found in --input_fastq_dir but " +
+        "none have reads in both mates (the fastqs are empty), e.g. ${lengths.keySet().take(3).join(", ")}").toString()
       return result
     }
     def groups = []
