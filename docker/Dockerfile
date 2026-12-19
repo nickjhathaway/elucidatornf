@@ -59,6 +59,7 @@ RUN wget -q https://github.com/conda-forge/miniforge/releases/latest/download/Mi
 ENV PATH="/opt/conda/bin:$PATH"
 
 # All R packages in one layer
+# BH is pinned: Bioconductor 3.23's BiocParallel (a Signac dependency) does not compile against BH 1.93; drop the pin when moving to 3.24
 # Ensure C++14 minimum for R package compilation (needed for newer RcppArmadillo with presto for some reason)
 RUN mkdir -p ~/.R && printf 'CXX11STD = -std=gnu++14\nCXX14STD = -std=gnu++14\n' > ~/.R/Makevars
 
@@ -78,6 +79,7 @@ RUN mkdir -p /usr/local/lib/R/etc/ /usr/lib/R/etc/ && \
         'fastmatch', 'colorRamps', 'paletteer', 'r2d3', 'shiny', 'skimr', 'moderndive', \
         'formatR', 'markdown', 'bigmds', 'optparse', 'validate' \
       ), ncpus = ${CPU_COUNT})" && \
+    Rscript -e "install.packages('https://cran.rstudio.com/src/contrib/Archive/BH/BH_1.90.0-1.tar.gz', repos = NULL, type = 'source')" && \
     Rscript -e "\
         source('/opt/install_packages.R'); \
         setRepositories(ind = 1:3);\
