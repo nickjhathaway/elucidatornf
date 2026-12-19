@@ -2,7 +2,8 @@ name: build-and-publish-container
 
 # Builds docker/Dockerfile into the `elucidatornf` image, used by the R deconvolution
 # processes (RUN_MUSIC_DECOMP_PF, RUN_INSTAPRISM_DECONVOLUTION_PF; see conf/profiles.config).
-# Mirrors nickjhathaway/elucidator's build-container.yml.
+# Built on top of the elucidator image (ghcr.io/nickjhathaway/elucidator:develop), so let that
+# repo's build-and-publish-container run finish before starting this one.
 
 on:
   push:
