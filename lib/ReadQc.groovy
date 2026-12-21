@@ -1,20 +1,21 @@
 class ReadQc {
 /**
-* What's wrong with the params for AMPLICON_READ_QC, shared by illumina_read_qc.nf and --illumina_clustering_read_qc
+* What's wrong with the references (from GenomeRefs.resolve()) and sample key for AMPLICON_READ_QC, shared by illumina_read_qc.nf and --illumina_clustering_read_qc
 *
 * @return a message for each problem found
 */
-  static List<String> validate(def params, def genomeDir, Map<String, List<Map>> sampleKey) {
+  static List<String> validate(Map genomeRefs, Map<String, List<Map>> sampleKey) {
     def errors = []
 
-    def primaryGenome = params.illumina_read_qc_primary_genome?.toString()?.trim()
+    def genomeDir = genomeRefs.genome_dir
+    def primaryGenome = genomeRefs.read_qc_primary_genome
     if( !primaryGenome ) {
-      errors << "--illumina_read_qc_primary_genome must be supplied for the read QC"
+      errors << "--illumina_read_qc_primary_genome (or --genome_ref_dir and --species) must be supplied for the read QC"
     } else if( !new File("${genomeDir}/${primaryGenome}.fasta").exists() ) {
       errors << "Primary genome not found for --illumina_read_qc_primary_genome '${primaryGenome}': '${genomeDir}/${primaryGenome}.fasta' (expected in --genome_dir)"
     }
 
-    def hostGenome = params.illumina_read_qc_host_genome_fnp
+    def hostGenome = genomeRefs.read_qc_host_genome_fnp
     if( hostGenome && !new File(hostGenome.toString()).isFile() ) {
       errors << "File does not exist for --illumina_read_qc_host_genome_fnp: '${hostGenome}'"
     }

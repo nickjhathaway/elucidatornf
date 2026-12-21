@@ -12,6 +12,7 @@ process EXTRACT_REGION_ASSEMBLIES {
           path(bedfile_fnp),
           path(genome_dir_fnp),
           val(primary_genome),
+          val(selected_genomes), // comma separated genomes of the genome dir to use, blank for all of them
           val(dirstub),
           val(pub_dir)
 
@@ -20,6 +21,7 @@ process EXTRACT_REGION_ASSEMBLIES {
 
     script:
     def extra_args = task.ext.args ? task.ext.args : ''
+    def selected_genomes_arg = selected_genomes ? "--selectedGenomes ${selected_genomes}" : ''
     def outdir     = "${sample}_${dirstub}"
 
     // Note: samples whose results already exist are filtered out in the calling
@@ -33,7 +35,7 @@ process EXTRACT_REGION_ASSEMBLIES {
         --ignoreFailedTrim \\
         --bed ${bedfile_fnp} \\
         --genomeDir ${genome_dir_fnp} \\
-        --primaryGenome ${primary_genome} \\
+        --primaryGenome ${primary_genome} ${selected_genomes_arg} \\
         --bam ${bam_fnp} \\
         --dout "${outdir}" \\
         --overWriteDir \\

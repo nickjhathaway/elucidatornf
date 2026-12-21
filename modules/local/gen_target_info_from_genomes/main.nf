@@ -16,6 +16,7 @@ process GEN_TARGET_INFO_FROM_GENOMES_NANOPORE {
     val pub_dir
     path genome_dir
     path gff_dir
+    val selected_genomes // comma separated genomes of genome_dir to use, blank for all of them
     val errors_allowed
     val ncpus
 
@@ -28,12 +29,13 @@ process GEN_TARGET_INFO_FROM_GENOMES_NANOPORE {
     path "inner_primers.tsv", emit: inner_primers
 
     script:
+    def selected_genomes_arg = selected_genomes ? "--selectedGenomes ${selected_genomes}" : ""
     """
     SeekDeep genTargetInfoFromGenomes \
             --primers ${primers_fnp} \
             --longRangeAmplicon \
             --genomeDir ${genome_dir} \
-            --gffDir ${gff_dir} \
+            --gffDir ${gff_dir} ${selected_genomes_arg} \
             --dout genome_extraction \
             --errors ${errors_allowed} \
             --numThreads ${ncpus} \
@@ -74,6 +76,7 @@ process GEN_TARGET_INFO_FROM_GENOME_NANOPORE {
     val pub_dir
     path genome_dir
     path gff_dir
+    val selected_genomes // comma separated genomes of genome_dir to use, blank for all of them
     val primary_genome
     val errors_allowed
     val ncpus
@@ -89,12 +92,13 @@ process GEN_TARGET_INFO_FROM_GENOME_NANOPORE {
     path "genome_extraction/locationsByGenome/${primary_genome}_primersLocs.bed", emit: primers_bed
 
     script:
+    def selected_genomes_arg = selected_genomes ? "--selectedGenomes ${selected_genomes}" : ""
     """
     SeekDeep genTargetInfoFromGenomes \
             --primers ${primers_fnp} \
             --longRangeAmplicon \
             --genomeDir ${genome_dir} \
-            --gffDir ${gff_dir} \
+            --gffDir ${gff_dir} ${selected_genomes_arg} \
             --dout genome_extraction \
             --errors ${errors_allowed} \
             --numThreads ${ncpus} \
@@ -130,6 +134,7 @@ process GEN_TARGET_INFO_FROM_GENOMES_ILLUMINA {
     val pub_dir
     path genome_dir
     path gff_dir
+    val selected_genomes // comma separated genomes of genome_dir to use, blank for all of them
     val paired_end_length
     val barcode_size // bases of MIDs in the reads (forward plus reverse), taken into account for the overlap statuses
     val errors_allowed
@@ -143,13 +148,14 @@ process GEN_TARGET_INFO_FROM_GENOMES_ILLUMINA {
     path "primers.tsv", emit: primers
 
     script:
+    def selected_genomes_arg = selected_genomes ? "--selectedGenomes ${selected_genomes}" : ""
     """
         SeekDeep genTargetInfoFromGenomes \
                 --primers ${primers_fnp} \
                 --pairedEndLength ${paired_end_length} \
                 --barcodeSize ${barcode_size} \
                 --genomeDir ${genome_dir} \
-                --gffDir ${gff_dir} \
+                --gffDir ${gff_dir} ${selected_genomes_arg} \
                 --dout genome_extraction \
                 --errors ${errors_allowed} \
                 --numThreads ${ncpus} \
@@ -158,7 +164,7 @@ process GEN_TARGET_INFO_FROM_GENOMES_ILLUMINA {
         awk 'NR > 1 {print \$1}' genome_extraction/forSeekDeep/overlapStatuses.txt | sort -u > targets_with_overlap_status.txt
         tr -d '\\r' < ${primers_fnp} | awk 'NR > 1 && NF {print \$1}' | sort -u | comm -23 - targets_with_overlap_status.txt > targets_not_in_genomes.txt
         if [ -s targets_not_in_genomes.txt ]; then
-            echo "error, these targets weren't found in any genome in --genome_dir so they have no overlap status, give a genome directory with the genomes of every species the panel targets: \$(paste -sd ' ' targets_not_in_genomes.txt)" >&2
+            echo "error, these targets weren't found in any genome used so they have no overlap status, give every species the panel targets to --species, or a --genome_dir with the genomes of them all: \$(paste -sd ' ' targets_not_in_genomes.txt)" >&2
             exit 1
         fi
         ln -s genome_extraction/forSeekDeep

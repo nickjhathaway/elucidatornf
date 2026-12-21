@@ -25,7 +25,7 @@ include { MAP_BWA as CONTAM_FILT_MAP_BWA } from '../../../modules/local/map_bwa'
 include { BAM_FILTER_BY_CHROMS as CONTAM_BWA_BAM_FILTER_BY_CHROMS } from '../../../modules/local/bam_filter_by_chroms'
 
 include { COMBINE_KEPT_FILTERED_FASTQS } from '../../../modules/local/combine_kept_filtered_fastqs'
-include { COMBINE_KEPT_FILTERED_COUNTS } from '../../../modules/local/combine_kept_filtered_fastqs'
+include { COMBINE_FILTER_COUNT_TABLES } from '../../../modules/local/combine_kept_filtered_fastqs'
 include { COMBINE_KEPT_FASTQ_PAIRS as COMBINE_CONTAM_KEPT_FASTQS } from '../../../modules/local/combine_kept_filtered_fastqs'
 
 include { SPECIES_SCREEN_SUBSAMPLE; SPECIES_SCREEN_COUNT; SPECIES_SCREEN_CALL_SAMPLE } from '../../../modules/local/species_screen'
@@ -141,13 +141,15 @@ workflow RUN_WGS_PREPROCESS_PLASMODIUM {
             byTag['h2_mm'][1], byTag['h2_mm'][2],
             byTag['h2_bwa'][1], byTag['h2_bwa'][2])
     })
-    combined_counts = COMBINE_KEPT_FILTERED_COUNTS(all_filter_out.map { sid, byTag ->
-        tuple(sid, fastp_trim_info_dir,
+    // row-bound with the contaminant passes' tables once those exist, below
+    host_count_tabs = all_filter_out.map { sid, byTag ->
+        tuple(sid, [
             byTag['h1_mm'][5], byTag['h1_mm'][6],
             byTag['h1_bwa'][5], byTag['h1_bwa'][6],
             byTag['h2_mm'][5], byTag['h2_mm'][6],
-            byTag['h2_bwa'][5], byTag['h2_bwa'][6])
-    })
+            byTag['h2_bwa'][5], byTag['h2_bwa'][6],
+        ])
+    }
 
     /********************************
     * reagent contaminants and mycoplasma: the host-depleted reads mapped to parasites + contaminants (kept apart from
@@ -169,14 +171,28 @@ workflow RUN_WGS_PREPROCESS_PLASMODIUM {
             tuple(sid, "contam_bwa_filt", bam_fnp, contam_filter_contigs_fnp, false)
         })
 
-        clean_kept = COMBINE_CONTAM_KEPT_FASTQS(contam_minimap2_filter_out
-            .join(contam_bwa_filter_out)
+        contam_filter_out = contam_minimap2_filter_out.join(contam_bwa_filter_out)
+
+        clean_kept = COMBINE_CONTAM_KEPT_FASTQS(contam_filter_out
             .map { sid, mm_r1, mm_r2, _mm_un_r1, _mm_un_r2, _mm_chrom, _mm_total, bwa_r1, bwa_r2, _bwa_un_r1, _bwa_un_r2, _bwa_chrom, _bwa_total ->
                 tuple(sid, [mm_r1, bwa_r1], [mm_r2, bwa_r2], 'contam_kept')
             })
+
+        contam_count_tabs = contam_filter_out
+            .map { sid, _mm_r1, _mm_r2, _mm_un_r1, _mm_un_r2, mm_chrom, mm_total, _bwa_r1, _bwa_r2, _bwa_un_r1, _bwa_un_r2, bwa_chrom, bwa_total ->
+                tuple(sid, [mm_chrom, mm_total, bwa_chrom, bwa_total])
+            }
     } else {
         clean_kept = combined_kept
+        contam_count_tabs = combined_kept.map { sid, _r1, _r2 -> tuple(sid, []) }
     }
+
+    // one pair of tables per sample covering every filter pass, host and contaminant;
+    // rows stay distinguishable by their `filter` column
+    combined_counts = COMBINE_FILTER_COUNT_TABLES(
+        host_count_tabs.join(contam_count_tabs).map { sid, host_tabs, contam_tabs ->
+            tuple(sid, fastp_trim_info_dir, host_tabs + contam_tabs)
+        })
 
     /********************************
     * species calls: from --species_calls, or the screen on the cleaned reads
@@ -273,7 +289,7 @@ workflow RUN_WGS_PREPROCESS_PLASMODIUM {
         tuple(sid, sp, ref, files("${ref}.*"), r1, r2)
     })
 
-    // per sample and species: fastp, host filter counts and that species' flagstat
+    // per sample and species: fastp, every filter pass's counts, that species' flagstat
     summary_in = final_out
         .map { sid, sp, _bam, _bai, flagstat, _dupstats -> tuple(sid, sp, flagstat) }
         .combine(trimmed_ch.map { sid, _r1, _r2, json -> tuple(sid, json) }, by: 0)

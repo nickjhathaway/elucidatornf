@@ -11,8 +11,7 @@ workflow ILLUMINA_READ_QC {
     take:
     input_fastq_dir_raw //a directory with all fastqs to be analyzed, searched recursively with params.illumina_input_recursive
     primers_fnp_raw  // a file with primer info, 3 columsn, target,fwd_primer,rev_primer
-    genome_dir_raw  // a directory with genomes
-    gff_dir_raw // a directory with annotation gff files, only used when the target info is generated
+    genome_refs // the genome and gff directories, which genomes to use and the host genome, from GenomeRefs.resolve(); the gffs are only used when the target info is generated
     target_info_dir_raw // the output directory of an already run genTargetInfoFromGenomes, leave blank to generate it
     primers_errors_allowed // errors to allow in primers when generating the target info
     paired_end_length //the paired end length of the input, only used when the target info is generated
@@ -21,9 +20,9 @@ workflow ILLUMINA_READ_QC {
 
     def input_fastq_dir = file(input_fastq_dir_raw)
     def primers_fnp = file(primers_fnp_raw)
-    def genome_dir = file(genome_dir_raw)
+    def genome_dir = file(genome_refs.genome_dir ?: params.empty_file_fnp)
     def output_dir = file(output_dir_raw)
-    def errors = []
+    def errors = [] + genome_refs.errors
 
     if (params.illumina_single_end.toString().toBoolean()) {
         errors << "illumina_read_qc.nf doesn't handle --illumina_single_end input, the read QC needs fastq pairs"
@@ -36,7 +35,7 @@ workflow ILLUMINA_READ_QC {
         errors << "File does not exist for --primers_fnp: '${primers_fnp_raw}'"
     }
     if (!genome_dir.isDirectory()) {
-        errors << "Directory does not exist for --genome_dir: '${genome_dir_raw}'"
+        errors << "Directory does not exist for --genome_dir: '${genome_refs.genome_dir}'"
     }
 
     // either an already run genTargetInfoFromGenomes or what's needed to generate it
@@ -48,8 +47,8 @@ workflow ILLUMINA_READ_QC {
             }
         }
     } else {
-        if (!gff_dir_raw || !file(gff_dir_raw).isDirectory()) {
-            errors << "--gff_dir has to be a directory unless --illumina_read_qc_target_info_dir is given: '${gff_dir_raw}'"
+        if (!genome_refs.gff_dir || !file(genome_refs.gff_dir).isDirectory()) {
+            errors << "--gff_dir has to be a directory unless --illumina_read_qc_target_info_dir is given: '${genome_refs.gff_dir}'"
         }
     }
 
@@ -69,7 +68,7 @@ workflow ILLUMINA_READ_QC {
     if (missing_input) {
         errors << missing_input
     }
-    errors += ReadQc.validate(params, genome_dir, SampleSelection.filterKey(samples_keep, sample_key))
+    errors += ReadQc.validate(genome_refs, SampleSelection.filterKey(samples_keep, sample_key))
 
     // without --illumina_clustering_paired_end_length the target info gets the read length guessed the same way as
     // illumina_clustering.nf, but every sample is still QCed
@@ -100,6 +99,8 @@ Please correct the above issues and re-run.
 """
     }
 
+    log.info "References:\n${GenomeRefs.describe(genome_refs, ["genome_dir", "gff_dir", "selected_genomes", "read_qc_primary_genome", "read_qc_host_genome_fnp"])}"
+
     def read_qc_dir = "${output_dir}/readQC"
 
     def for_seek_deep_info_ch
@@ -109,7 +110,7 @@ Please correct the above issues and re-run.
         locations_by_genome_ch = channel.value(file("${target_info_dir}/locationsByGenome"))
     } else {
         // the output directory as a string, as a file its modified time ends up in the hash and publishing changes that
-        GEN_TARGET_INFO_FROM_GENOMES_ILLUMINA(primers_fnp, "${output_dir}/primerInfo", genome_dir, file(gff_dir_raw), target_info_read_length, 0, primers_errors_allowed, params.max_cpus)
+        GEN_TARGET_INFO_FROM_GENOMES_ILLUMINA(primers_fnp, "${output_dir}/primerInfo", genome_dir, file(genome_refs.gff_dir), genome_refs.selected_genomes, target_info_read_length, 0, primers_errors_allowed, params.max_cpus)
         for_seek_deep_info_ch = GEN_TARGET_INFO_FROM_GENOMES_ILLUMINA.out.for_seek_deep_info
         locations_by_genome_ch = GEN_TARGET_INFO_FROM_GENOMES_ILLUMINA.out.locations_by_genome
     }
@@ -129,7 +130,7 @@ Please correct the above issues and re-run.
         .collectFile(name: "flag_generator_inputs.tsv", newLine: true, sort: true)
     AMPLICON_CLUSTER_AUTO_SEEKDEEP_FLAG_GENERATOR(input_fastq_dir, flag_generator_inputs_ch, primers_fnp, "illumina", params.max_cpus, read_qc_dir, "")
 
-    def host_genome = params.illumina_read_qc_host_genome_fnp ? file(params.illumina_read_qc_host_genome_fnp) : null
+    def host_genome = genome_refs.read_qc_host_genome_fnp ? file(genome_refs.read_qc_host_genome_fnp) : null
 
     AMPLICON_READ_QC(
         fastq_input_ch.toSortedList { a, b -> a[0] <=> b[0] }.map { fastq_pairs -> ReadQc.samplesTuple(fastq_pairs) },
@@ -138,7 +139,8 @@ Please correct the above issues and re-run.
         locations_by_genome_ch,
         ref_seqs_dir_ch,
         genome_dir,
-        params.illumina_read_qc_primary_genome,
+        genome_refs.read_qc_primary_genome,
+        genome_refs.selected_genomes,
         host_genome != null ? host_genome.getParent() : file(params.empty_file_fnp),
         host_genome != null ? host_genome.getName() : "",
         AMPLICON_CLUSTER_AUTO_SEEKDEEP_FLAG_GENERATOR.out.out_seekdeep_extractor_flags,

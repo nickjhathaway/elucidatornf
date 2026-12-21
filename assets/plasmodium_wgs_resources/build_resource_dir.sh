@@ -81,7 +81,7 @@ cut -f2 "$copies" | xargs -n1 dirname | sort -u | while read -r d; do mkdir -p "
 tr '\t' '\n' < "$copies" | (cd "$TMP" && xargs -d '\n' -n2 -P "$JOBS" cp -L)
 # the build paths in the database's manifest mean nothing elsewhere
 sed -E 's#("(derivedFrom|subsetDir)" : ")[^"]*/#\1#' "$KMER_DB/manifest.json" > "$TMP/species_kmer_db/manifest.json"
-cp "$HERE"/{README.md,genome_sources.tsv,references.bib,setup_resource_dir.sh} "$TMP"/
+cp "$HERE"/{README.md,PROVENANCE.md,genome_sources.tsv,references.bib,setup_resource_dir.sh} "$TMP"/
 chmod -R u+w,a+rX "$TMP"
 
 log "checksums of the copies"

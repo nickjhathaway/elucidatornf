@@ -34,10 +34,24 @@ process WGS_BUILD_FINAL_SAMPLE_SUMMARY {
   after_reads=\$(cat_or_zcat "${fastp_json}"  | jq -r '.summary.after_filtering.total_reads')
   fastp_lost=\$(( before_reads - after_reads ))
 
-  # ---- host filter counts from combined totalReadCounts ----
-  # columns: bam  condition  count  frac  total
-  host_filtered_pairs=\$(cat_or_zcat "${totalReadCounts_tsv_gz}" | awk 'NR==1{next} \$2=="filteredPairs"{s+=\$3} END{print s+0}')
-  host_kept_pairs=\$(cat_or_zcat "${totalReadCounts_tsv_gz}"     | awk 'NR==1{next} \$2=="keptPairs"{s+=\$3} END{print s+0}')
+  # ---- filter pass counts from the combined totalReadCounts ----
+  # columns: bam  condition  count  frac  total  filter
+  # The counts are reads, not pairs, despite the *Pairs condition names: the host
+  # passes' filteredPairs + keptPairs sum to fastp's after_filtering.total_reads.
+  # `filter` names the pass a row came from (host1_minimap2_filt, contam_bwa_filt, ...).
+  # \$1 condition, \$2 pass-name pattern, \$3 'sum' for the read count or 'rows' for a row count
+  select_rows () {
+    cat_or_zcat "${totalReadCounts_tsv_gz}" \\
+      | awk -F'\\t' -v want_cond="\$1" -v want_pass="\$2" -v mode="\$3" '
+          NR==1 { for (i = 1; i <= NF; i++) { if (\$i == "filter") fcol = i }; next }
+          # a table with no filter column predates it, when every pass was a host pass
+          { pass = (fcol == 0 ? "host_unnamed" : \$fcol) }
+          \$2 == want_cond && pass ~ want_pass { s += \$3; n += 1 }
+          END { print (mode == "rows" ? n+0 : s+0) }'
+  }
+
+  host_filtered_pairs=\$(select_rows filteredPairs '^host' sum)
+  host_kept_pairs=\$(select_rows keptPairs '^host' sum)
 
   host_filtered_pct="NA"
   host_kept_pct="NA"
@@ -46,23 +60,42 @@ process WGS_BUILD_FINAL_SAMPLE_SUMMARY {
     host_kept_pct=\$(awk -v a="\$host_kept_pairs" -v b="\$after_reads" 'BEGIN{printf "%.4f", (100.0*a)/b}')
   fi
 
+  # ---- contaminant filter counts ----
+  # The two passes (minimap2, then bwa on what minimap2 left unmapped) partition
+  # host_kept_pairs, so their keptPairs sum is the reads that entered the final
+  # mapping -- the right denominator for the final-BAM percentages below.
+  contam_rows=\$(select_rows keptPairs '^contam' rows)
+  contam_filtered_reads="NA"
+  contam_kept_reads="NA"
+  contam_filtered_pct="NA"
+  final_denominator="\$host_kept_pairs"
+  if [ "\$contam_rows" -gt 0 ]; then
+    contam_filtered_reads=\$(select_rows filteredPairs '^contam' sum)
+    contam_kept_reads=\$(select_rows keptPairs '^contam' sum)
+    if [ "\$host_kept_pairs" -gt 0 ]; then
+      contam_filtered_pct=\$(awk -v a="\$contam_filtered_reads" -v b="\$host_kept_pairs" 'BEGIN{printf "%.4f", (100.0*a)/b}')
+    fi
+    final_denominator="\$contam_kept_reads"
+  fi
+
   # ---- final BAM primary mapped ----
   bam_primary_mapped=\$(awk '/ primary mapped /{print \$1+0; exit}' "${flagstat_txt}")
   bam_properly_paired=\$(awk '/ properly paired /{print \$1+0; exit}' "${flagstat_txt}")
 
   bam_primary_mapped_pct="NA"
   bam_properly_paired_pct="NA"
-  if [ "\$host_kept_pairs" -gt 0 ]; then
-    bam_primary_mapped_pct=\$(awk -v a="\$bam_primary_mapped" -v b="\$host_kept_pairs" 'BEGIN{printf "%.4f", (100.0*a)/b}')
-    bam_properly_paired_pct=\$(awk -v a="\$bam_properly_paired" -v b="\$host_kept_pairs" 'BEGIN{printf "%.4f", (100.0*a)/b}')
+  if [ "\$final_denominator" -gt 0 ]; then
+    bam_primary_mapped_pct=\$(awk -v a="\$bam_primary_mapped" -v b="\$final_denominator" 'BEGIN{printf "%.4f", (100.0*a)/b}')
+    bam_properly_paired_pct=\$(awk -v a="\$bam_properly_paired" -v b="\$final_denominator" 'BEGIN{printf "%.4f", (100.0*a)/b}')
   fi
 
   # ---- write summary ----
   {
-    printf "sample_id\\tfastp_before_reads\\tfastp_after_reads\\tfastp_lost_reads\\thost_filtered_pairs\\thost_filtered_pct_of_fastp_after\\thost_kept_pairs\\thost_kept_pct_of_fastp_after\\tfinal_bam_primary_mapped_reads\\tfinal_bam_primary_mapped_pct\\tfinal_bam_properly_paired_mapped_reads\\tfinal_bam_properly_paired_mapped_pct\\n"
-    printf "%s\\t%d\\t%d\\t%d\\t%d\\t%s\\t%d\\t%s\\t%d\\t%s\\t%d\\t%s\\n" \\
+    printf "sample_id\\tfastp_before_reads\\tfastp_after_reads\\tfastp_lost_reads\\thost_filtered_pairs\\thost_filtered_pct_of_fastp_after\\thost_kept_pairs\\thost_kept_pct_of_fastp_after\\tcontam_filtered_reads\\tcontam_filtered_pct_of_host_kept\\tcontam_kept_reads\\tfinal_bam_primary_mapped_reads\\tfinal_bam_primary_mapped_pct\\tfinal_bam_properly_paired_mapped_reads\\tfinal_bam_properly_paired_mapped_pct\\n"
+    printf "%s\\t%d\\t%d\\t%d\\t%d\\t%s\\t%d\\t%s\\t%s\\t%s\\t%s\\t%d\\t%s\\t%d\\t%s\\n" \\
       "${sample_id}" "\$before_reads" "\$after_reads" "\$fastp_lost" \\
       "\$host_filtered_pairs" "\$host_filtered_pct" "\$host_kept_pairs" "\$host_kept_pct" \\
+      "\$contam_filtered_reads" "\$contam_filtered_pct" "\$contam_kept_reads" \\
       "\$bam_primary_mapped" "\$bam_primary_mapped_pct" "\$bam_properly_paired" "\$bam_properly_paired_pct"
   } | gzip -c > ${sample_id}_final_summary.tsv.gz
   """

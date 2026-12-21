@@ -14,6 +14,7 @@ process AMPLICON_READ_QC {
     path ref_seqs_dir, name: "qc_ref_seqs"
     path genome_dir, name: "target_genomes"
     val primary_genome
+    val selected_genomes // comma separated genomes of genome_dir to use, blank for all of them
     path host_genome_dir, name: "host_genomes" // the directory of the host fasta so its blast database next to it gets used, params.empty_file_fnp for no host
     val host_genome_name // the name of the fasta in host_genome_dir, blank for no host
     path auto_flags_fnp
@@ -33,6 +34,7 @@ process AMPLICON_READ_QC {
 
     script:
     def extra_args = task.ext.args ? task.ext.args : ''
+    def selected_genomes_arg = selected_genomes ? "--selectedGenomes ${selected_genomes}" : ''
     def host_arg = host_genome_name ? "--hostGenome ${host_genome_dir}/${host_genome_name}" : ''
     def sample_table_args = [sample_names, fastq1_fnps, fastq2_fnps].transpose().collect { sample_name, fastq1, fastq2 ->
         "'${sample_name}' '${fastq1}' '${fastq2}'"
@@ -47,7 +49,7 @@ process AMPLICON_READ_QC {
             --targetInfoDir target_info \
             --refSeqsDir ${ref_seqs_dir} \
             --genomeDir ${genome_dir} \
-            --primaryGenome ${primary_genome} \
+            --primaryGenome ${primary_genome} ${selected_genomes_arg} \
             ${host_arg} \
             --numThreads ${ncpus} \
             --dout read_qc \

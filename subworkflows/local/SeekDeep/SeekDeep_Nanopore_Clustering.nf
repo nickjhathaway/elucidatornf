@@ -8,7 +8,7 @@ include { GEN_TARGET_INFO_FROM_GENOMES_NANOPORE as GEN_TARGET_INFO_FROM_GENOMES_
 include { GEN_TARGET_INFO_FROM_GENOMES_NANOPORE } from '../../../modules/local/gen_target_info_from_genomes'
 include { EXTRACTOR_BY_KMER_MATCHING } from '../../../modules/local/extractor_by_kmer_matching'
 include { COMBINE_VARIANT_CALLS } from '../../../modules/local/combine_variant_calls/main.nf'
-include { popClusteringVariantCallArgs; noPopClusteringVariantCalls; pmoPreferredGenomes; variantCallGenomes; readTargetGenomes; variantCallGenomeFor } from '../variant_call_setup.nf'
+include { popClusteringVariantCallArgs; noPopClusteringVariantCalls; pmoPreferredGenomes; readTargetGenomes; variantCallGenomeFor } from '../variant_call_setup.nf'
 include { ASSIGN_TARGET_GENOMES } from '../../../modules/local/assign_target_genomes/main.nf'
 include { CONCATENATE_EXTRACTOR_BY_KMER_MATCHING } from '../../../modules/local/concatenate_extractor_by_kmer_matching/main.nf'
 include { AMPLICON_CLUSTER_BY_KMER_SIMILARITY } from '../../../modules/local/amplicon_cluster_by_kmer_similarity/main.nf'
@@ -27,8 +27,7 @@ workflow NANOPORE_AMPLICON_CLUSTERING {
     take:
     input_fastq_dir_raw //a directory with all fastqs (.fastq(.gz)) and/or unaligned bams (.bam, e.g. from dorado demux) to be analyzed, searched recursively with params.nanopore_input_recursive
     primers_fnp_raw  // a file with primer info, 3 columsn, target,fwd_primer,rev_primer
-    genome_dir_raw  // a directory with genomes
-    gff_dir_raw // a directory with annotation gff files
+    genome_refs // the genome and gff directories, which genomes to use and the known amino acid changes, from GenomeRefs.resolve()
     genomes_ready // value channel, the genome reading waits on it (for --download_plasmodium_genomes indexing)
     primers_errors_allowed // errors to allow in primers
     meta_fnp_raw //a sample meta file
@@ -36,10 +35,8 @@ workflow NANOPORE_AMPLICON_CLUSTERING {
     main:
 
     // convert into file type objects
-    genome_dir = file(genome_dir_raw)
     primers_fnp = file(primers_fnp_raw)
     input_fastq_dir = file(input_fastq_dir_raw)
-    gff_dir = file(gff_dir_raw)
     meta_fnp = file(meta_fnp_raw)
     output_dir = file(output_dir_raw)
     // primers of regions within the targets to trim the reads to, primers_fnp are then the amplified primers (only used
@@ -54,6 +51,9 @@ workflow NANOPORE_AMPLICON_CLUSTERING {
     // Set up for validation
     //
     errors = []
+    errors += genome_refs.errors
+    genome_dir = file(genome_refs.genome_dir ?: params.empty_file_fnp)
+    gff_dir = file(genome_refs.gff_dir ?: params.empty_file_fnp)
 
 
     // Map from internal var -> CLI-style name (for messages)
@@ -69,7 +69,7 @@ workflow NANOPORE_AMPLICON_CLUSTERING {
     inputs = [
         input_fastq_dir : input_fastq_dir,
         primers_fnp     : primers_fnp,
-        genome_dir      : genome_dir_raw,
+        genome_dir      : genome_dir,
         gff_dir         : gff_dir,
         output_dir      : output_dir
     ]
@@ -95,29 +95,9 @@ workflow NANOPORE_AMPLICON_CLUSTERING {
         }
     }
 
-    //
-    // 2b) Variant calling requires a primary genome. If it is left unset the
-    // default value (false) is interpolated into the file names, so the
-    // workflow tries to load "false.gff" / "false_inner.bed" and fails with a
-    // confusing missing-file error far downstream.
-    //
+    // 2b) variant calling needs a genome to call against, with its fasta and gff
     if (params.do_variant_calling) {
-        def vc_genome = (params.vc_primary_genome == null) ? "" : params.vc_primary_genome.toString().trim()
-        if (vc_genome == "" || vc_genome.toLowerCase() == "false") {
-            errors << "--vc_primary_genome must be supplied when --do_variant_calling is set"
-        } else {
-            def gff_obj = file("${gff_dir}/${vc_genome}.gff")
-            if (!gff_obj.exists()) {
-                errors << "Variant calling GFF not found for --vc_primary_genome '${vc_genome}': '${gff_obj}' (expected in --gff_dir)"
-            }
-        }
-        variantCallGenomes().each { genome ->
-            ["${genome_dir_raw}/${genome}.fasta", "${gff_dir}/${genome}.gff"].each { fnp ->
-                if (!file(fnp).exists()) {
-                    errors << "Variant calling genome file not found for '${genome}': '${fnp}' (--vc_primary_genome and --vc_other_genomes need a fasta in --genome_dir and a gff in --gff_dir)"
-                }
-            }
-        }
+        errors += GenomeRefs.variantCallingErrors(genome_refs)
     }
 
     if (trim_to_regions) {
@@ -144,6 +124,9 @@ ${joined}
 Please correct the above issues and re-run.
 """
     }
+
+    def logged_refs = ["genome_dir", "gff_dir", "selected_genomes"] + (params.do_variant_calling ? ["primary_genome", "other_genomes", "known_aa_changes_fnp"] : [])
+    log.info "References:\n${GenomeRefs.describe(genome_refs, logged_refs)}"
 
     def outdir = output_dir.toString().trim()
 
@@ -201,7 +184,7 @@ Please correct the above issues and re-run.
     if (trim_reads) {
         def amplified_primer_info_dir = file("${output_dir}/primerInfo/amplifiedPrimerInfo")
         amplified_primer_info_dir.mkdirs()
-        GEN_TARGET_INFO_FROM_GENOMES_NANOPORE_INITIAL(primers_fnp_ch, amplified_primer_info_dir.toString(), genome_dir, gff_dir, primers_errors_allowed, params.max_cpus)
+        GEN_TARGET_INFO_FROM_GENOMES_NANOPORE_INITIAL(primers_fnp_ch, amplified_primer_info_dir.toString(), genome_dir, gff_dir, genome_refs.selected_genomes, primers_errors_allowed, params.max_cpus)
         trim_primers_ch = use_inner_primers
             ? GEN_TARGET_INFO_FROM_GENOMES_NANOPORE_INITIAL.out.inner_primers
             : genomes_ready.map { _ready -> trim_primers_fnp }
@@ -209,7 +192,7 @@ Please correct the above issues and re-run.
     }
     // the primers the results are for
     def result_primers_ch = trim_reads ? trim_primers_ch : genomes_ready.map { _ready -> primers_fnp }
-    GEN_TARGET_INFO_FROM_GENOMES_NANOPORE(primers_fnp_ch, primer_info_dir.toString(), genome_dir, gff_dir, primers_errors_allowed, params.max_cpus)
+    GEN_TARGET_INFO_FROM_GENOMES_NANOPORE(primers_fnp_ch, primer_info_dir.toString(), genome_dir, gff_dir, genome_refs.selected_genomes, primers_errors_allowed, params.max_cpus)
 
     // given on the command line these are the string "false", which groovy would take as true
     def input_recursive = params.nanopore_input_recursive.toString().toBoolean()
@@ -398,11 +381,11 @@ Please correct the above issues and re-run.
                     params.pmo_panel_name
                 )
         }
-    // the genome each target is variant called against, the first of vc_primary_genome and vc_other_genomes it's in
+    // the genome each target is variant called against, the first of the variant calling genomes it's in
     def target_genomes_ch = channel.value([:])
     def assigned_genomes_ch = channel.value(file(params.empty_file_fnp))
     if (params.do_variant_calling) {
-        ASSIGN_TARGET_GENOMES(GEN_TARGET_INFO_FROM_GENOMES_NANOPORE.out.locations_by_genome, variantCallGenomes().join(","), primer_info_dir.toString())
+        ASSIGN_TARGET_GENOMES(GEN_TARGET_INFO_FROM_GENOMES_NANOPORE.out.locations_by_genome, GenomeRefs.variantCallGenomes(genome_refs).join(","), primer_info_dir.toString())
         assigned_genomes_ch = ASSIGN_TARGET_GENOMES.out.assigned
         target_genomes_ch = assigned_genomes_ch.map { assigned_dir -> readTargetGenomes(assigned_dir) }
     }
@@ -415,15 +398,12 @@ Please correct the above issues and re-run.
         }
     // population clustering
     // population clustering calls variants on the final haplotypes when variant calling is on
-    def vc_known_amino_acid_changes_fnp = params.empty_file_fnp
-    if(file("${genome_dir.getParent()}/info/drug_resistant_aaPositions.tsv").exists()){
-        vc_known_amino_acid_changes_fnp = file("${genome_dir.getParent()}/info/drug_resistant_aaPositions.tsv")
-    }
+    def vc_known_amino_acid_changes_fnp = genome_refs.known_aa_changes_fnp ?: params.empty_file_fnp
     def vc_setup_ch = noPopClusteringVariantCalls()
     if (params.do_variant_calling) {
         def vc_args = popClusteringVariantCallArgs(!params.vc_no_pairwise_comps)
         vc_setup_ch = assigned_genomes_ch.map{ assigned_dir ->
-            tuple(genome_dir, params.vc_primary_genome, gff_dir, file(vc_known_amino_acid_changes_fnp), assigned_dir, vc_args)}
+            tuple(genome_dir, genome_refs.known_aa_changes_genome, gff_dir, file(vc_known_amino_acid_changes_fnp), assigned_dir, vc_args)}
     }
     AMPLICON_POPULATION_CLUSTERING(input_to_population_clustering_with_genome, vc_setup_ch)
 
@@ -440,7 +420,7 @@ Please correct the above issues and re-run.
         GEN_TARGET_INFO_FROM_GENOMES_NANOPORE.out.locations_by_genome,
         genome_dir,
         gff_dir,
-        pmoPreferredGenomes(),
+        pmoPreferredGenomes(genome_refs),
         final_results_dir.toString())
 
     if (params.do_variant_calling){
@@ -455,9 +435,9 @@ Please correct the above issues and re-run.
                 bed: file("${assigned_dir}/${genome}_variantCall.bed")
                 genome: genome
                 gff: file("${gff_dir}/${genome}.gff")
-                known: genome == params.vc_primary_genome ? file(vc_known_amino_acid_changes_fnp) : file(params.empty_file_fnp)
+                known: genome == genome_refs.known_aa_changes_genome ? file(vc_known_amino_acid_changes_fnp) : file(params.empty_file_fnp)
                 calls: target_calls
-                pub_dir: genome == params.vc_primary_genome ? variant_call_dir.toString() : "${variant_call_dir}/otherGenomes/${genome}".toString()
+                pub_dir: genome == genome_refs.primary_genome ? variant_call_dir.toString() : "${variant_call_dir}/otherGenomes/${genome}".toString()
             }
         COMBINE_VARIANT_CALLS (
             combine_input.bed,

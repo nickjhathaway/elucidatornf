@@ -41,21 +41,17 @@ workflow PATHWEAVER_EXTRACT_REGIONS_WITH_BED {
     samples_file // Path to the list of sample names (one per line)
     bams_dir     // Directory containing BAM files
     bed_ch       // a channel that emits a bed file
-    genome_fnp   // Path to the genome file
+    genome_refs // the genome, its gff and known amino acid changes, from GenomeRefs.resolveSingleGenome()
     results_dir  // Directory to store results
     meta_fnp     // meta file
 
     main:
 
-    top_genome_info = file("${genome_fnp}").getParent().getParent()
-    genome_dir_info = file("${genome_fnp}").getParent()
-    genome_base_name = file("${genome_fnp}").getBaseName()
-    genome_twobit_fnp = file("${genome_dir_info}/${genome_base_name}.2bit")
-    gff_fnp = file("${top_genome_info}/info/gff/${genome_base_name}.gff")
-    known_amino_acid_changes_fnp = params.empty_file_fnp
-    if(file("${top_genome_info}/info/drug_resistant_aaPositions.tsv").exists()){
-        known_amino_acid_changes_fnp = file("${top_genome_info}/info/drug_resistant_aaPositions.tsv")
-    }
+    genome_dir_info = file(genome_refs.genome_dir)
+    genome_base_name = genome_refs.primary_genome
+    genome_twobit_fnp = file("${genome_refs.genome_dir}/${genome_refs.primary_genome}.2bit")
+    gff_fnp = file(genome_refs.gff_fnp)
+    known_amino_acid_changes_fnp = genome_refs.known_aa_changes_fnp ?: params.empty_file_fnp
     full_results_dir = file("${results_dir}/PathWeaverResults")
     full_results_dir.mkdirs()
     regionsInfoDir = file("${results_dir}/regions/")
@@ -63,7 +59,7 @@ workflow PATHWEAVER_EXTRACT_REGIONS_WITH_BED {
 
     GET_INTERSECTING_GENE_INFO_FOR_REGIONS(bed_ch, gff_fnp, genome_twobit_fnp, regionsInfoDir.toString())
 
-    PATHWEAVER_EXTRACT_REGIONS_AND_POP_CLUSTER(samples_file, bams_dir, bed_ch, genome_fnp, full_results_dir, meta_fnp)
+    PATHWEAVER_EXTRACT_REGIONS_AND_POP_CLUSTER(samples_file, bams_dir, bed_ch, genome_refs, full_results_dir, meta_fnp)
 
     if (params.do_variant_calling){
         //copy over dashboard quarto document
@@ -88,12 +84,12 @@ workflow PATHWEAVER_EXTRACT_REGIONS_WITH_BED {
             PATHWEAVER_EXTRACT_REGIONS_AND_POP_CLUSTER.out.pop_clustering_res_pop_clustering_dir,
             PATHWEAVER_EXTRACT_REGIONS_AND_POP_CLUSTER.out.pop_clustering_res_targets_with_results,
             bed_ch,
-            genome_fnp,
+            genome_refs,
             sub_var_results_dir)
 
         GET_INTERSECTING_GENE_INFO_FOR_REGIONS_SUBREGIONS(EXTRACT_VARIABLE_SUBREGIONS_FROM_PATHWEAVER_ASSEMBLIES.out.variable_expanded_regions, gff_fnp, genome_twobit_fnp, sub_var_regionsInfoDir.toString())
 
-        PATHWEAVER_EXTRACT_REGIONS_AND_POP_CLUSTER_SUBREGIONS(samples_file, bams_dir, EXTRACT_VARIABLE_SUBREGIONS_FROM_PATHWEAVER_ASSEMBLIES.out.variable_expanded_regions, genome_fnp, sub_var_full_results_dir, meta_fnp)
+        PATHWEAVER_EXTRACT_REGIONS_AND_POP_CLUSTER_SUBREGIONS(samples_file, bams_dir, EXTRACT_VARIABLE_SUBREGIONS_FROM_PATHWEAVER_ASSEMBLIES.out.variable_expanded_regions, genome_refs, sub_var_full_results_dir, meta_fnp)
         if (params.do_variant_calling){
             //copy over dashboard quarto document
             PW_CREATE_DASHBOARDS_SUBREGIONS(sub_var_results_dir.toString(),
@@ -112,7 +108,7 @@ workflow EXTRACT_VARIABLE_SUBREGIONS_FROM_PATHWEAVER_ASSEMBLIES {
     pop_clustering_res_pop_clustering_dir //pop_clus_results
     pop_clustering_res_targets_with_results //the targets with results
     bed_fnp_ch  // Path to the BED file
-    genome_fnp // Path to the genome file
+    genome_refs // the genome, its gff and known amino acid changes, from GenomeRefs.resolveSingleGenome()
     sub_var_regions //Path to results output directory
 
     main:
@@ -128,8 +124,8 @@ workflow EXTRACT_VARIABLE_SUBREGIONS_FROM_PATHWEAVER_ASSEMBLIES {
             tuple(
                 file("${pop_seqs_fnp}"),
                 file("${bed_fnp}"),
-                file("${genome_fnp}").getParent(),
-                file("${genome_fnp}").getBaseName(),
+                file(genome_refs.genome_dir),
+                genome_refs.primary_genome,
                 tar_name,
                 params.sub_segments_correction_occurence_cut_off,
                 params.sub_segments_low_freq_cut_off
@@ -137,9 +133,8 @@ workflow EXTRACT_VARIABLE_SUBREGIONS_FROM_PATHWEAVER_ASSEMBLIES {
         }
 
     GET_SUB_SEGMENTS_FROM_FASTA(targets_input_ch)
-    top_genome_info = file("${genome_fnp}").getParent().getParent()
-    genome_base_name = file("${genome_fnp}").getBaseName()
-    gff_fnp = file("${top_genome_info}/info/gff/${genome_base_name}.gff")
+    genome_base_name = genome_refs.primary_genome
+    gff_fnp = file(genome_refs.gff_fnp)
 
     CONCATENATE_SUB_SEGMENT_LOCS(
         GET_SUB_SEGMENTS_FROM_FASTA.out.ref_variable_expanded_genomic_0_bed | collect,
@@ -160,18 +155,17 @@ workflow PATHWEAVER_EXTRACT_REGIONS_WITH_GENE_IDS_FULL {
     samples_file // Path to the list of sample names (one per line)
     bams_dir     // Directory containing BAM files
     gene_ids_fnp  // Path to the BED file
-    genome_fnp   // Path to the genome file
+    genome_refs // the genome, its gff and known amino acid changes, from GenomeRefs.resolveSingleGenome()
     results_dir  // Directory to store results
     meta_fnp     // meta file
     genomes_ready // value channel, the genome reading waits on it (for --download_plasmodium_genomes indexing)
 
     main:
 
-    top_genome_info = file("${genome_fnp}").getParent().getParent()
-    genome_dir_info = file("${genome_fnp}").getParent()
-    genome_base_name = file("${genome_fnp}").getBaseName()
-    genome_twobit_fnp = file("${genome_dir_info}/${genome_base_name}.2bit")
-    gff_fnp = file("${top_genome_info}/info/gff/${genome_base_name}.gff")
+    genome_dir_info = file(genome_refs.genome_dir)
+    genome_base_name = genome_refs.primary_genome
+    genome_twobit_fnp = file("${genome_refs.genome_dir}/${genome_refs.primary_genome}.2bit")
+    gff_fnp = file(genome_refs.gff_fnp)
 
     gene_infos_dir = file("${results_dir}/geneInfos/")
     gene_infos_dir.mkdirs()
@@ -179,7 +173,7 @@ workflow PATHWEAVER_EXTRACT_REGIONS_WITH_GENE_IDS_FULL {
     GET_GENE_RECORDS_FOR_GENE_IDS(genomes_ready.map { _ready -> file(gene_ids_fnp) }, genome_twobit_fnp, gff_fnp, gene_infos_dir.toString())
     REMOVE_TANDEM_REPEATS_FROM_REGIONS(GET_GENE_RECORDS_FOR_GENE_IDS.out.out_allTranscripts_bed, genome_twobit_fnp)
 
-    PATHWEAVER_EXTRACT_REGIONS_WITH_BED(samples_file, bams_dir, REMOVE_TANDEM_REPEATS_FROM_REGIONS.out.out_with_tandems_removed, genome_fnp, results_dir, meta_fnp)
+    PATHWEAVER_EXTRACT_REGIONS_WITH_BED(samples_file, bams_dir, REMOVE_TANDEM_REPEATS_FROM_REGIONS.out.out_with_tandems_removed, genome_refs, results_dir, meta_fnp)
 
     workflow.onComplete {
         def outputDir = file("${results_dir}/run")
@@ -199,7 +193,7 @@ workflow PATHWEAVER_EXTRACT_REGIONS_WITH_SEQS_TABLE_FULL {
     seqs_table_seqs_col //
     seqs_table_name_col //
     seqs_table_target_col //
-    genome_fnp   // Path to the genome file
+    genome_refs // the genome, its gff and known amino acid changes, from GenomeRefs.resolveSingleGenome()
     results_dir  // Directory to store results
     meta_fnp     // meta file
     genomes_ready // value channel, the genome reading waits on it (for --download_plasmodium_genomes indexing)
@@ -208,13 +202,13 @@ workflow PATHWEAVER_EXTRACT_REGIONS_WITH_SEQS_TABLE_FULL {
 
     seqsInfoDir = file("${results_dir}/seqsTableLocationInfo/")
     seqsInfoDir.mkdirs()
-    genome_dir_info = file("${genome_fnp}").getParent()
+    genome_dir_info = file(genome_refs.genome_dir)
     DETERMINE_GENOMIC_LOCATION_FROM_SEQS_TABLE(
-        genomes_ready.map { _ready -> file(seqs_table_fnp) }, file(genome_dir_info), file("${genome_fnp}").name,
+        genomes_ready.map { _ready -> file(seqs_table_fnp) }, file(genome_dir_info), file(genome_refs.genome_fnp).name,
             seqs_table_seqs_col, seqs_table_name_col, seqs_table_target_col,
             params.max_cpus, seqsInfoDir.toString())
 
-    PATHWEAVER_EXTRACT_REGIONS_WITH_BED(samples_file, bams_dir, DETERMINE_GENOMIC_LOCATION_FROM_SEQS_TABLE.out.targets_bed, genome_fnp, results_dir, meta_fnp)
+    PATHWEAVER_EXTRACT_REGIONS_WITH_BED(samples_file, bams_dir, DETERMINE_GENOMIC_LOCATION_FROM_SEQS_TABLE.out.targets_bed, genome_refs, results_dir, meta_fnp)
     workflow.onComplete {
         def outputDir = file("${results_dir}/run")
         if (!outputDir.exists()) {
@@ -230,31 +224,26 @@ workflow PATHWEAVER_EXTRACT_REGIONS_WITH_PRIMERS_FULL {
     samples_file // Path to the list of sample names (one per line)
     bams_dir     // Directory containing BAM files
     primers_fnp  // Path to the BED file
-    genome_fnp   // Path to the genome file
+    genome_refs // the genome, its gff and known amino acid changes, from GenomeRefs.resolveSingleGenome()
     results_dir  // Directory to store results
     meta_fnp     // meta file
     genomes_ready // value channel, the genome reading waits on it (for --download_plasmodium_genomes indexing)
 
     main:
 
-    top_genome_info = file("${genome_fnp}").getParent().getParent()
-    genome_base_name = file("${genome_fnp}").getBaseName()
+    genome_base_name = genome_refs.primary_genome
     primerInfoDir = file("${results_dir}/primerInfo/")
-    gff_dir = file("${top_genome_info}/info/gff/")
-    genome_dir = file("${genome_fnp}").getParent()
+    gff_dir = file(genome_refs.gff_dir)
+    genome_dir = file(genome_refs.genome_dir)
     primerInfoDir.mkdirs()
-    GEN_TARGET_INFO_FROM_GENOME(genomes_ready.map { _ready -> file(primers_fnp) }, primerInfoDir.toString(), genome_dir, gff_dir, genome_base_name, params.nanopore_primers_errors_allowed, params.max_cpus)
+    GEN_TARGET_INFO_FROM_GENOME(genomes_ready.map { _ready -> file(primers_fnp) }, primerInfoDir.toString(), genome_dir, gff_dir, genome_refs.selected_genomes, genome_base_name, params.nanopore_primers_errors_allowed, params.max_cpus)
 
 
-    top_genome_info = file("${genome_fnp}").getParent().getParent()
-    genome_dir_info = file("${genome_fnp}").getParent()
-    genome_base_name = file("${genome_fnp}").getBaseName()
-    genome_twobit_fnp = file("${genome_dir_info}/${genome_base_name}.2bit")
-    gff_fnp = file("${top_genome_info}/info/gff/${genome_base_name}.gff")
-    known_amino_acid_changes_fnp = params.empty_file_fnp
-    if(file("${top_genome_info}/info/drug_resistant_aaPositions.tsv").exists()){
-        known_amino_acid_changes_fnp = file("${top_genome_info}/info/drug_resistant_aaPositions.tsv")
-    }
+    genome_dir_info = file(genome_refs.genome_dir)
+    genome_base_name = genome_refs.primary_genome
+    genome_twobit_fnp = file("${genome_refs.genome_dir}/${genome_refs.primary_genome}.2bit")
+    gff_fnp = file(genome_refs.gff_fnp)
+    known_amino_acid_changes_fnp = genome_refs.known_aa_changes_fnp ?: params.empty_file_fnp
     full_results_dir = file("${results_dir}/PathWeaverResults")
     full_results_dir.mkdirs()
 
@@ -269,7 +258,7 @@ workflow PATHWEAVER_EXTRACT_REGIONS_WITH_PRIMERS_FULL {
     PATHWEAVER_EXTRACT_REGIONS_AND_POP_CLUSTER_WITH_TRIM_BED(samples_file, bams_dir,
             GEN_TARGET_INFO_FROM_GENOME.out.amplicon_bed,
             GEN_TARGET_INFO_FROM_GENOME.out.inner_bed,
-            genome_fnp, full_results_dir, meta_fnp,
+            genome_refs, full_results_dir, meta_fnp,
             GEN_TARGET_INFO_FROM_GENOME.out.for_seek_deep_info.map { dir -> file("${dir}/refSeqs") })
 
     if (params.do_variant_calling){
@@ -294,12 +283,12 @@ workflow PATHWEAVER_EXTRACT_REGIONS_WITH_PRIMERS_FULL {
             PATHWEAVER_EXTRACT_REGIONS_AND_POP_CLUSTER_WITH_TRIM_BED.out.trimmed_pop_clustering_res_pop_clustering_dir,
             PATHWEAVER_EXTRACT_REGIONS_AND_POP_CLUSTER_WITH_TRIM_BED.out.trimmed_pop_clustering_res_targets_with_results,
             GEN_TARGET_INFO_FROM_GENOME.out.inner_bed,
-            genome_fnp,
+            genome_refs,
             sub_var_results_dir)
 
         GET_INTERSECTING_GENE_INFO_FOR_REGIONS_SUBREGIONS(EXTRACT_VARIABLE_SUBREGIONS_FROM_PATHWEAVER_ASSEMBLIES.out.variable_expanded_regions, gff_fnp, genome_twobit_fnp, sub_var_regionsInfoDir.toString())
 
-        PATHWEAVER_EXTRACT_REGIONS_AND_POP_CLUSTER_SUBREGIONS(samples_file, bams_dir, EXTRACT_VARIABLE_SUBREGIONS_FROM_PATHWEAVER_ASSEMBLIES.out.variable_expanded_regions, genome_fnp, sub_var_full_results_dir, meta_fnp)
+        PATHWEAVER_EXTRACT_REGIONS_AND_POP_CLUSTER_SUBREGIONS(samples_file, bams_dir, EXTRACT_VARIABLE_SUBREGIONS_FROM_PATHWEAVER_ASSEMBLIES.out.variable_expanded_regions, genome_refs, sub_var_full_results_dir, meta_fnp)
         if (params.do_variant_calling){
             //copy over dashboard quarto document
             PW_CREATE_DASHBOARDS_SUBREGIONS(sub_var_results_dir.toString(),
@@ -326,7 +315,7 @@ workflow PATHWEAVER_EXTRACT_REGIONS_FULL {
     samples_file // Path to the list of sample names (one per line)
     bams_dir     // Directory containing BAM files
     input_bed_fnp// Path to the BED file
-    genome_fnp   // Path to the genome file
+    genome_refs // the genome, its gff and known amino acid changes, from GenomeRefs.resolveSingleGenome()
     results_dir  // Directory to store results
     meta_fnp     // meta file
     genomes_ready // value channel, the genome reading waits on it (for --download_plasmodium_genomes indexing)
@@ -335,7 +324,7 @@ workflow PATHWEAVER_EXTRACT_REGIONS_FULL {
 
     bed_fnp_ch = channel.fromPath(input_bed_fnp).combine(genomes_ready).map { bed, _ready -> bed }
 
-    PATHWEAVER_EXTRACT_REGIONS_WITH_BED(samples_file, bams_dir, bed_fnp_ch, genome_fnp, results_dir, meta_fnp)
+    PATHWEAVER_EXTRACT_REGIONS_WITH_BED(samples_file, bams_dir, bed_fnp_ch, genome_refs, results_dir, meta_fnp)
     workflow.onComplete {
         def outputDir = file("${results_dir}/run")
         if (!outputDir.exists()) {

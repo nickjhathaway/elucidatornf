@@ -12,30 +12,10 @@ def noPopClusteringVariantCalls() {
     return channel.value(tuple(empty, "", empty, empty, empty, ""))
 }
 
-// a comma separated param as a list
-def commaListParam(value) {
-    return value ? value.toString().split(",").collect { entry -> entry.trim() }.findAll { entry -> entry } : []
-}
-
-// the genomes targets are variant called against in order, a target goes to the first it's in: vc_primary_genome then vc_other_genomes
-def variantCallGenomes() {
-    def genomes = []
-    def vc_genome = params.vc_primary_genome ? params.vc_primary_genome.toString().trim() : ""
-    if (vc_genome && vc_genome.toLowerCase() != "false") {
-        genomes << vc_genome
-    }
-    commaListParam(params.vc_other_genomes).each { genome ->
-        if (!genomes.contains(genome)) {
-            genomes << genome
-        }
-    }
-    return genomes
-}
-
 // genomes a target in several genomes is placed in first for the PMO, the variant calling genomes first so the target locations match the calls
-def pmoPreferredGenomes() {
-    def genomes = variantCallGenomes()
-    commaListParam(params.pmo_preferred_genomes).each { genome ->
+def pmoPreferredGenomes(genome_refs) {
+    def genomes = GenomeRefs.variantCallGenomes(genome_refs)
+    GenomeRefs.commaList(params.pmo_preferred_genomes).each { genome ->
         if (!genomes.contains(genome)) {
             genomes << genome
         }

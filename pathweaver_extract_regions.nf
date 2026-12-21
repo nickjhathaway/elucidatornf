@@ -15,8 +15,18 @@ workflow {
 main:
     // Validate inputs
     def download_genomes = PlasmodiumGenomes.enabled(params)
-    if (params.bams_dir == null  || (params.genome_fnp == null && !download_genomes) || params.outdir == null) {
-        error "flags '--bams_dir', '--genome_fnp' (or '--download_plasmodium_genomes'), and '--outdir' must be specified!"
+    if (params.bams_dir == null  || (params.genome_fnp == null && !params.genome_ref_dir && !download_genomes) || params.outdir == null) {
+        error "flags '--bams_dir', '--genome_ref_dir' with '--species' (or '--genome_fnp', or '--download_plasmodium_genomes'), and '--outdir' must be specified!"
+    }
+    if (download_genomes && params.genome_ref_dir) {
+        error "give one of --genome_ref_dir and --download_plasmodium_genomes, not both"
+    }
+    // checked before --pw_overwrite_dir clears anything, the downloaded genomes are checked once they're there
+    if (!download_genomes) {
+        def ref_errors = GenomeRefs.resolveSingleGenome(params).errors
+        if (ref_errors) {
+            error "Problems with the reference genome:\n  - " + ref_errors.join("\n  - ")
+        }
     }
 
     sample_file = params.pw_samples_file
@@ -47,25 +57,24 @@ main:
         error "at least one of the following flags '--primers_fnp' , '--pw_seqs_table', '--pw_gene_ids' or '--pw_bed_fnp' must be specified!"
     }
 
-    // --download_plasmodium_genomes, --genome_fnp is then the name of the downloaded genome to use (default Pf3D7)
-    def genome_fnp = params.genome_fnp
     def genomes_ready = channel.value(true)
     if (download_genomes) {
-        def genomes_root = PlasmodiumGenomes.rootDir(params)
-        SETUP_PLASMODIUM_GENOMES(genomes_root, params.plasmodium_genomes_version)
-        def genome_name = params.genome_fnp ? file(params.genome_fnp.toString()).name.replaceAll(/\.fasta$/, "") : PlasmodiumGenomes.DEFAULT_GENOME
-        if (!PlasmodiumGenomes.genomeNames(genomes_root).contains(genome_name)) {
-            error "--genome_fnp '${genome_name}' isn't one of the downloaded genomes in ${PlasmodiumGenomes.genomeDir(genomes_root)}: ${PlasmodiumGenomes.genomeNames(genomes_root).join(", ")}"
-        }
-        genome_fnp = PlasmodiumGenomes.genomeDir(genomes_root).resolve("${genome_name}.fasta").toString()
+        SETUP_PLASMODIUM_GENOMES(PlasmodiumGenomes.rootDir(params), params.plasmodium_genomes_version)
         genomes_ready = SETUP_PLASMODIUM_GENOMES.out.ready
     }
+    // the genome, its gff and drug resistance positions, after the download so its files are there (see lib/GenomeRefs.groovy)
+    def genome_refs = GenomeRefs.resolveSingleGenome(params)
+    if (genome_refs.errors) {
+        error "Problems with the reference genome:\n  - " + genome_refs.errors.join("\n  - ")
+    }
+    log.info "References:\n${GenomeRefs.describe(genome_refs, ["genome_fnp", "gff_fnp", "selected_genomes"] + (params.do_variant_calling ? ["known_aa_changes_fnp"] : []))}"
+
     if( params.primers_fnp != null){
-        PATHWEAVER_EXTRACT_REGIONS_WITH_PRIMERS_FULL(sample_file, params.bams_dir, params.primers_fnp, genome_fnp, params.outdir, params.meta_fnp, genomes_ready)
+        PATHWEAVER_EXTRACT_REGIONS_WITH_PRIMERS_FULL(sample_file, params.bams_dir, params.primers_fnp, genome_refs, params.outdir, params.meta_fnp, genomes_ready)
     } else if (params.pw_bed_fnp != null){
-        PATHWEAVER_EXTRACT_REGIONS_FULL(sample_file, params.bams_dir, params.pw_bed_fnp, genome_fnp, params.outdir, params.meta_fnp, genomes_ready)
+        PATHWEAVER_EXTRACT_REGIONS_FULL(sample_file, params.bams_dir, params.pw_bed_fnp, genome_refs, params.outdir, params.meta_fnp, genomes_ready)
     } else if (params.pw_gene_ids != null){
-        PATHWEAVER_EXTRACT_REGIONS_WITH_GENE_IDS_FULL(sample_file, params.bams_dir, params.pw_gene_ids, genome_fnp, params.outdir, params.meta_fnp, genomes_ready)
+        PATHWEAVER_EXTRACT_REGIONS_WITH_GENE_IDS_FULL(sample_file, params.bams_dir, params.pw_gene_ids, genome_refs, params.outdir, params.meta_fnp, genomes_ready)
     } else if (params.pw_seqs_table != null){
         if (params.pw_seqs_table_seqs_col == null  || params.pw_seqs_table_name_col == null || params.pw_seqs_table_target_col == null) {
             error "flags '--pw_seqs_table_seqs_col', '--pw_seqs_table_name_col', and '--pw_seqs_table_target_col' must be specified if supplying '--pw_seqs_table'!"
@@ -77,7 +86,7 @@ main:
             params.pw_seqs_table_seqs_col,
             params.pw_seqs_table_name_col,
             params.pw_seqs_table_target_col,
-            genome_fnp,
+            genome_refs,
             params.outdir,
             params.meta_fnp,
             genomes_ready)

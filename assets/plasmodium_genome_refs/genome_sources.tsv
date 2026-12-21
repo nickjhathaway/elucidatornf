@@ -1,0 +1,25 @@
+genome	organism	strain	accession	obtained_from	annotation	changes	citation_keys
+Pf3D7	Plasmodium falciparum	3D7	GCA_000002765.3	VEuPathDB	VEuPathDB	none	gardner2002_pf3d7,alvarezjarreta2024_veupathdb
+Pf7G8	Plasmodium falciparum	7G8	BioProject PRJEB8808 (no assembly accession found)	VEuPathDB	VEuPathDB	none	otto2018_pf_longread,alvarezjarreta2024_veupathdb
+PfCD01	Plasmodium falciparum	CD01	GCA_900617135.1	VEuPathDB	VEuPathDB	none	otto2018_pf_longread,alvarezjarreta2024_veupathdb
+PfDd2	Plasmodium falciparum	Dd2	GCA_900632045.1	VEuPathDB	VEuPathDB	none	otto2018_pf_longread,alvarezjarreta2024_veupathdb
+PfGA01	Plasmodium falciparum	GA01	GCA_900632005.1	VEuPathDB	VEuPathDB	none	otto2018_pf_longread,alvarezjarreta2024_veupathdb
+PfGB4	Plasmodium falciparum	GB4	GCA_900632035.1	VEuPathDB	VEuPathDB	none	otto2018_pf_longread,alvarezjarreta2024_veupathdb
+PfGN01	Plasmodium falciparum	GN01	GCA_900631995.1	VEuPathDB	VEuPathDB	none	otto2018_pf_longread,alvarezjarreta2024_veupathdb
+PfHB3	Plasmodium falciparum	HB3	GCA_900631985.1	VEuPathDB	VEuPathDB	none	otto2018_pf_longread,alvarezjarreta2024_veupathdb
+PfIT	Plasmodium falciparum	IT	GCA_900632055.1	VEuPathDB	VEuPathDB	none	otto2018_pf_longread,alvarezjarreta2024_veupathdb
+PfKE01	Plasmodium falciparum	KE01	GCA_900631975.1	VEuPathDB	VEuPathDB	none	otto2018_pf_longread,alvarezjarreta2024_veupathdb
+PfKH01	Plasmodium falciparum	KH01	GCA_900632025.1	VEuPathDB	VEuPathDB	none	otto2018_pf_longread,alvarezjarreta2024_veupathdb
+PfKH02	Plasmodium falciparum	KH02	GCA_900632015.1	VEuPathDB	VEuPathDB	none	otto2018_pf_longread,alvarezjarreta2024_veupathdb
+PfSN01	Plasmodium falciparum	SN01	GCA_900632075.1	VEuPathDB	VEuPathDB	none	otto2018_pf_longread,alvarezjarreta2024_veupathdb
+PvP01	Plasmodium vivax	P01	GCA_900093555.2	VEuPathDB	VEuPathDB	41 stretches (2,106 bp) of human-like or adapter sequence replaced with N	auburn2016_pvp01,alvarezjarreta2024_veupathdb
+PvPAM	Plasmodium vivax	PAM (Pv01-19)	GCA_949152365.1	VEuPathDB	VEuPathDB	none	demeulenaere2023_pvpam,alvarezjarreta2024_veupathdb
+PvW1	Plasmodium vivax	W1	GCA_914969965.1	VEuPathDB	VEuPathDB	none	minassian2021_pvw1,alvarezjarreta2024_veupathdb
+PmUG01	Plasmodium malariae	UG01	GCA_900090045.1	VEuPathDB	VEuPathDB	none	rutledge2017_pm_po,alvarezjarreta2024_veupathdb
+Poc221	Plasmodium ovale curtisi	Poc221	GCA_060229945.1	https://github.com/MatthewHiggins2017/HigginsMPovaleReferences	https://github.com/MatthewHiggins2017/HigginsMPovaleReferences	none	higgins2024_poc221_pow222
+Pow222	Plasmodium ovale wallikeri	Pow222	GCA_060229965.1	https://github.com/MatthewHiggins2017/HigginsMPovaleReferences	https://github.com/MatthewHiggins2017/HigginsMPovaleReferences	3 stretches (211 bp) of adapter sequence replaced with N	higgins2024_poc221_pow222
+PkH	Plasmodium knowlesi	H	GCA_000006355.3	VEuPathDB	VEuPathDB	none	pain2008_pkh,alvarezjarreta2024_veupathdb
+GRCh38.p14	Homo sapiens	GRCh38.p14	GCF_000001405.40 (GCA_000001405.29)	NCBI	NCBI RefSeq GCF_000001405.40-RS_2024_08	none	schneider2017_grch38
+T2T-CHM13v2.0	Homo sapiens	CHM13 (chrY: HG002)	GCF_009914755.1 (GCA_009914755.4)	NCBI	NCBI RefSeq GCF_009914755.1-RS_2024_08, without the added mitochondrion	GRCh38.p14 mitochondrion (NC_012920.1) added, the NCBI assembly has none	nurk2022_t2t_chm13,rhie2023_t2t_y
+Mycoplasma_orale	Mycoplasma orale	NCTC10112	LR214940.1	NCBI		only its k-mers are used, in kmer_sets/rnaseq	ncbi_lr214940
+Mycoplasma_arginini	Mycoplasma arginini	HAZ145_1	AP014657.1	NCBI		only its k-mers are used, in kmer_sets/rnaseq	hata2015_mycoplasma_arginini

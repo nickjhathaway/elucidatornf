@@ -1,0 +1,23 @@
+genome	species	organism	primary	fasta	gff	drug_resistance_positions
+Pf3D7	pf	Plasmodium falciparum	yes	genomes/Pf3D7.fasta	info/gff/Pf3D7.gff	info/drug_resistant_aaPositions.tsv
+Pf7G8	pf	Plasmodium falciparum	no	genomes/Pf7G8.fasta	info/gff/Pf7G8.gff	info/drug_resistant_aaPositions.tsv
+PfCD01	pf	Plasmodium falciparum	no	genomes/PfCD01.fasta	info/gff/PfCD01.gff	info/drug_resistant_aaPositions.tsv
+PfDd2	pf	Plasmodium falciparum	no	genomes/PfDd2.fasta	info/gff/PfDd2.gff	info/drug_resistant_aaPositions.tsv
+PfGA01	pf	Plasmodium falciparum	no	genomes/PfGA01.fasta	info/gff/PfGA01.gff	info/drug_resistant_aaPositions.tsv
+PfGB4	pf	Plasmodium falciparum	no	genomes/PfGB4.fasta	info/gff/PfGB4.gff	info/drug_resistant_aaPositions.tsv
+PfGN01	pf	Plasmodium falciparum	no	genomes/PfGN01.fasta	info/gff/PfGN01.gff	info/drug_resistant_aaPositions.tsv
+PfHB3	pf	Plasmodium falciparum	no	genomes/PfHB3.fasta	info/gff/PfHB3.gff	info/drug_resistant_aaPositions.tsv
+PfIT	pf	Plasmodium falciparum	no	genomes/PfIT.fasta	info/gff/PfIT.gff	info/drug_resistant_aaPositions.tsv
+PfKE01	pf	Plasmodium falciparum	no	genomes/PfKE01.fasta	info/gff/PfKE01.gff	info/drug_resistant_aaPositions.tsv
+PfKH01	pf	Plasmodium falciparum	no	genomes/PfKH01.fasta	info/gff/PfKH01.gff	info/drug_resistant_aaPositions.tsv
+PfKH02	pf	Plasmodium falciparum	no	genomes/PfKH02.fasta	info/gff/PfKH02.gff	info/drug_resistant_aaPositions.tsv
+PfSN01	pf	Plasmodium falciparum	no	genomes/PfSN01.fasta	info/gff/PfSN01.gff	info/drug_resistant_aaPositions.tsv
+PvP01	pv	Plasmodium vivax	yes	genomes/PvP01.fasta	info/gff/PvP01.gff	
+PvPAM	pv	Plasmodium vivax	no	genomes/PvPAM.fasta	info/gff/PvPAM.gff	
+PvW1	pv	Plasmodium vivax	no	genomes/PvW1.fasta	info/gff/PvW1.gff	
+PmUG01	pm	Plasmodium malariae	yes	genomes/PmUG01.fasta	info/gff/PmUG01.gff	
+Poc221	poc	Plasmodium ovale curtisi	yes	genomes/Poc221.fasta	info/gff/Poc221.gff	
+Pow222	pow	Plasmodium ovale wallikeri	yes	genomes/Pow222.fasta	info/gff/Pow222.gff	
+PkH	pk	Plasmodium knowlesi	yes	genomes/PkH.fasta	info/gff/PkH.gff	
+GRCh38.p14	human	Homo sapiens	yes	host/GRCh38.p14.fasta	host/GRCh38.p14.gff	
+T2T-CHM13v2.0	human	Homo sapiens	no	host/T2T-CHM13v2.0.fasta	host/T2T-CHM13v2.0.gff	

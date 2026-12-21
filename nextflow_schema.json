@@ -322,8 +322,9 @@
                     "description": "whether or not to not do pairwise comps when doing variant calling"
                 },
                 "vc_primary_genome": {
-                    "type": "boolean",
-                    "description": "when doing variant calling, the genome to call against"
+                    "type": ["string", "boolean"],
+                    "default": false,
+                    "description": "when doing variant calling, the genome to call against, default the primary genome of the first --species"
                 },
                 "vc_other_genomes": {
                     "type": "string",
@@ -332,8 +333,7 @@
                 },
                 "known_amino_acid_changes_fnp": {
                     "type": "string",
-                    "default": "/Users/nhathaway/hathaway/elucidatornf/etc/EMPTY_FILE.txt",
-                    "description": "a file of known amino acid changes"
+                    "description": "a table of known amino acid changes (drug resistance positions), default the one of --genome_ref_dir, or info/drug_resistant_aaPositions.tsv next to the genome directory; none to go without"
                 },
                 "vc_extra_args": {
                     "type": "string",
@@ -377,6 +377,14 @@
                 "primers_fnp": {
                     "type": "string",
                     "description": "A 3 column table, target,fwd_primer, rev_primer"
+                },
+                "genome_ref_dir": {
+                    "type": "string",
+                    "description": "a directory of reference genomes, gffs and drug resistance positions laid out like assets/plasmodium_genome_refs, used with --species instead of --genome_dir, --gff_dir, --vc_primary_genome and --genome_fnp, any of which override it"
+                },
+                "species": {
+                    "type": "string",
+                    "description": "the species to use from --genome_ref_dir, one or more of pf, pv, pm, poc, pow, pk, comma separated with the main one first, e.g. --species pf or --species pf,pv"
                 },
                 "genome_dir": {
                     "type": "string",
@@ -627,6 +635,10 @@
             "type": "boolean",
             "default": false,
             "description": "also run SeekDeep ampliconReadQC, needs --illumina_read_qc_primary_genome, written to readQC/"
+        },
+        "illumina_extractor_extra_args": {
+            "type": "string",
+            "description": "extra arguments for SeekDeep extractorPairedEnd (SeekDeep extractor with --illumina_single_end), e.g. --illumina_extractor_extra_args=\"--overLapErrorAllowed 0.05\""
         },
         "illumina_input_recursive": {
             "type": "boolean",

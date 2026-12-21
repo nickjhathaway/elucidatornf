@@ -22,9 +22,12 @@ main:
     ]
 
     def download_genomes = PlasmodiumGenomes.enabled(params)
-    if (!download_genomes) {
-        required_params.genome_dir = '--genome_dir'
-        required_params.gff_dir = '--gff_dir'
+    if (download_genomes && params.genome_ref_dir) {
+        error "give one of --genome_ref_dir and --download_plasmodium_genomes, not both"
+    }
+    if (!download_genomes && !params.genome_ref_dir) {
+        required_params.genome_dir = '--genome_dir (or --genome_ref_dir with --species)'
+        required_params.gff_dir = '--gff_dir (or --genome_ref_dir with --species)'
     }
 
     def missing = required_params.findAll { key, _flag ->
@@ -45,11 +48,6 @@ Please provide non-empty values and re-run.
 """
     }
 
-    //
-    // --download_plasmodium_genomes points --genome_dir and --gff_dir at the downloaded genomes
-    //
-    def genome_dir = params.genome_dir
-    def gff_dir = params.gff_dir
     def genomes_ready = channel.value(true)
     if (download_genomes) {
         def genomes_root = PlasmodiumGenomes.rootDir(params)
@@ -57,10 +55,14 @@ Please provide non-empty values and re-run.
             log.warn "--genome_dir and --gff_dir are ignored with --download_plasmodium_genomes, using ${genomes_root}"
         }
         SETUP_PLASMODIUM_GENOMES(genomes_root, params.plasmodium_genomes_version)
-        genome_dir = PlasmodiumGenomes.genomeDir(genomes_root).toString()
-        gff_dir = PlasmodiumGenomes.gffDir(genomes_root).toString()
         genomes_ready = SETUP_PLASMODIUM_GENOMES.out.ready
     }
+
+    //
+    // The genomes, gffs and drug resistance positions from --genome_ref_dir and --species, the downloaded genomes or the
+    // individual flags (see lib/GenomeRefs.groovy), after the download so its files are there
+    //
+    def genome_refs = GenomeRefs.resolve(params)
 
     //
     // Hand off to subworkflow — it can do the file()/existence checks
@@ -68,8 +70,7 @@ Please provide non-empty values and re-run.
     NANOPORE_AMPLICON_CLUSTERING(
         params.input_fastq_dir,
         params.primers_fnp,
-        genome_dir,
-        gff_dir,
+        genome_refs,
         genomes_ready,
         params.nanopore_primers_errors_allowed,
         params.meta_fnp,

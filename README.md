@@ -56,7 +56,8 @@ The amplicon workflows (`illumina`, `nanopore`) and `pathweaver` share an option
 **variant-calling** stage (see [`conf/params/variant_calling.config`](conf/params/variant_calling.config)):
 
 - `--do_variant_calling` — enable variant calling (off by default).
-- `--vc_primary_genome <name>`, `--meta_fnp <tsv>`, `--variant_calling_ncpus <n>`,
+- `--vc_primary_genome <name>` (from `--species` with [`--genome_ref_dir`](#reference-genomes-from-one-directory)),
+  `--known_amino_acid_changes_fnp <tsv>` (drug resistance positions), `--meta_fnp <tsv>`, `--variant_calling_ncpus <n>`,
   `--vc_variant_frequency_cut_off`, `--vc_variant_occurrence_cut_off`,
   `--meta_fields_to_calc_pop_diffs`, `--vc_extra_args "..."`.
 - Variants are called per target inside population clustering (`processClusters`,
@@ -64,6 +65,41 @@ The amplicon workflows (`illumina`, `nanopore`) and `pathweaver` share an option
   haplotype's variant calls, and `COMBINE_VARIANT_CALLS` makes the reports across targets
   (`variantCalls/reports`) from those calls. `--vc_extra_args` goes to that reports step,
   `--variant_calling_ncpus` is its threads.
+
+#### Reference genomes from one directory
+
+`--genome_ref_dir <dir> --species <species>` gives the amplicon workflows (`illumina`, `illumina_read_qc`, `nanopore`)
+and `pathweaver` everything they need from the genomes, instead of a flag for each piece. The directory is laid out like
+[`assets/plasmodium_genome_refs`](assets/plasmodium_genome_refs/README.md): its `genomes.tsv` lists the genomes of each species,
+which one is its primary genome, and its drug resistance table. Run its `setup_genome_refs.sh` once to build the indexes.
+
+`--species` is `pf`, `pv`, `pm`, `poc`, `pow` or `pk`, or several for a multi-species amplicon panel with the main one first
+(`--species pf,pv`). Only the genomes of those species are used. Any of these flags still overrides what the directory gives:
+
+| Flag | With `--genome_ref_dir` and `--species` |
+| --- | --- |
+| `--genome_dir`, `--gff_dir` | `genomes/` and `info/gff/`, only the genomes of the species. A `--genome_dir` of your own uses every genome in it |
+| `--vc_primary_genome` | the primary genome of the first species (`Pf3D7`, `PvP01`, `PmUG01`, `Poc221`, `Pow222`, `PkH`) |
+| `--vc_other_genomes` | the primary genomes of the other species |
+| `--known_amino_acid_changes_fnp` | the drug resistance positions of the first of those genomes that has a table (only Pf does). `none` goes without |
+| `--illumina_read_qc_primary_genome` | the variant calling genome |
+| `--illumina_read_qc_host_genome_fnp` | `host/GRCh38.p14.fasta`, if the human genome was downloaded and indexed. `none` goes without |
+| `--genome_fnp` (`pathweaver`) | the primary genome of the species, which has to be a single one. Also takes the name of another genome in the directory, e.g. `PfDd2`. It has to be the genome the BAMs are aligned to |
+| `--mke_kmer_set_dir` (`multigene_kmer_extraction`) | `kmer_sets/multigene` (*P. falciparum*), `--species` isn't needed |
+
+What was picked, and which flag it came from, is written to the log at the start of the run. Without `--genome_ref_dir`,
+`info/drug_resistant_aaPositions.tsv` next to the genome directory is still used when there is one.
+
+```bash
+nextflow run elucidatornf/nanopore_clustering.nf \
+      --input_fastq_dir fastq/ \
+      --primers_fnp primers.tsv \
+      --genome_ref_dir /tank/data/plasmodium/plasmodium_genome_refs/v1 \
+      --species pf \
+      --do_variant_calling \
+      --outdir analysis_nanopore \
+      -profile docker
+```
 
 #### Downloading the Plasmodium genomes
 
@@ -98,8 +134,9 @@ nextflow run elucidatornf/illumina_clustering.nf \
 
 ### Illumina amplicon clustering — `illumina_clustering.nf`
 
-**Required:** `--input_fastq_dir`, `--primers_fnp`, `--genome_dir` and `--gff_dir` (or
-`--download_plasmodium_genomes`), `--outdir`.
+**Required:** `--input_fastq_dir`, `--primers_fnp`, `--outdir` and the genomes:
+[`--genome_ref_dir` and `--species`](#reference-genomes-from-one-directory), or `--genome_dir` and `--gff_dir`, or
+`--download_plasmodium_genomes`.
 
 `--input_fastq_dir` is searched recursively for the paired fastqs, e.g. a BaseSpace download with a
 folder per sample (`--illumina_input_recursive false` to only look at the top level, also applies to
@@ -120,7 +157,14 @@ and `illumina_read_qc.nf` don't support it.
 `--illumina_clustering_trim_back`, `--illumina_clustering_population_ncpus`,
 `--illumina_clustering_pop_clustering_extra_args`, `--amplicon_sample_key_fnp`,
 `--amplicon_samples_keep_file` (see [Processing only some samples](#processing-only-some-samples)),
-`--illumina_clustering_filter_extracted_reads`, `--illumina_clustering_ref_seqs_dir`.
+`--illumina_clustering_filter_extracted_reads`, `--illumina_clustering_ref_seqs_dir`,
+`--illumina_extractor_extra_args`.
+
+`--illumina_extractor_extra_args` is passed to `SeekDeep extractorPairedEnd` (`SeekDeep extractor` with
+`--illumina_single_end`), written with an `=` since the value starts with dashes. For example
+`--illumina_extractor_extra_args="--overLapErrorAllowed 0.05"` allows a high quality mismatch in overlaps
+of 20 bases or more, by default (0.02) overlaps under 50 bases are allowed none. Give the read QC the same
+stitching arguments with `--illumina_read_qc_extra_args`.
 
 ```bash
 nextflow run elucidatornf/illumina_clustering.nf \
@@ -195,8 +239,9 @@ score is worth a look, it may not be simple primer annealing.
 that weren't expected came from. It only reports. Run it on its own with `illumina_read_qc.nf`, or add
 `--illumina_clustering_read_qc` (off by default) to `illumina_clustering.nf`.
 
-**Required:** `--input_fastq_dir`, `--primers_fnp`, `--genome_dir`, `--outdir`,
-`--illumina_read_qc_primary_genome`. `illumina_read_qc.nf` also needs `--gff_dir` to generate the
+**Required:** `--input_fastq_dir`, `--primers_fnp`, `--outdir`, and
+[`--genome_ref_dir` and `--species`](#reference-genomes-from-one-directory) or `--genome_dir` and
+`--illumina_read_qc_primary_genome`. Without `--genome_ref_dir`, `illumina_read_qc.nf` also needs `--gff_dir` to generate the
 target info (the read length is guessed as above, outliers are still QCed), unless
 `--illumina_read_qc_target_info_dir` points at the output of an earlier `genTargetInfoFromGenomes`
 (for example `primerInfo/genome_extraction` from a clustering run).
@@ -307,8 +352,9 @@ barcodes, can be left out with `--amplicon_samples_keep_file`.
 
 ### Nanopore amplicon clustering — `nanopore_clustering.nf`
 
-**Required:** `--input_fastq_dir`, `--primers_fnp`, `--genome_dir` and `--gff_dir` (or
-`--download_plasmodium_genomes`), `--outdir`.
+**Required:** `--input_fastq_dir`, `--primers_fnp`, `--outdir` and the genomes:
+[`--genome_ref_dir` and `--species`](#reference-genomes-from-one-directory), or `--genome_dir` and `--gff_dir`, or
+`--download_plasmodium_genomes`.
 
 `--input_fastq_dir` can hold `.fastq(.gz)` files and/or unaligned `.bam` files straight from
 `dorado demux`, and is searched recursively (`--nanopore_input_recursive false` to only look at the
@@ -422,8 +468,9 @@ nextflow run elucidatornf/mipwrangler.nf \
 
 ### PathWeaver targeted region extraction — `pathweaver_extract_regions.nf`
 
-**Required:** `--bams_dir`, `--genome_fnp` (or `--download_plasmodium_genomes`), `--outdir`, **and exactly one** way to
-specify the target regions:
+**Required:** `--bams_dir`, `--outdir`, the genome
+([`--genome_ref_dir` and `--species`](#reference-genomes-from-one-directory), or `--genome_fnp`, or
+`--download_plasmodium_genomes`), **and exactly one** way to specify the target regions:
 
 - `--pw_bed_fnp <bed>` — regions from a BED file, **or**
 - `--primers_fnp <tsv>` — regions from a primers file, **or**
@@ -458,6 +505,7 @@ later run with `--mke_pathweaver_gene_sets` assembles whatever is missing.
 
 **Required:** `--outdir`, the k-mer sets, and one input. The k-mer sets are either:
 
+- `--genome_ref_dir`, for the *P. falciparum* sets of the [reference directory](#reference-genomes-from-one-directory), **or**
 - `--mke_kmer_set_dir`, a directory made by `elucidator findUniqKmersFromGenomeSubRegionsMultiple --dout`
   (`kmerSets.tsv.gz`, `nonUniqueKmers_kmerSets.tsv.gz`, `regions.tsv`, `beds/<set>.bed`, `refs/<set>.fasta`,
   `setInfo.tsv`), **or**
@@ -576,6 +624,21 @@ species' reads are mapped to that species' reference under `<outdir>/<species>/`
 The individual reference flags in [`conf/params/wgs_plasmodium.config`](conf/params/wgs_plasmodium.config),
 [`conf/params/species_screen.config`](conf/params/species_screen.config) and
 [`conf/params/wgs.config`](conf/params/wgs.config) override the directory. A genome and its contig list have to be given together.
+
+Outputs, under `--outdir`:
+
+| Path | Contents |
+| --- | --- |
+| `<species>/<sample>.sorted.bam{,.bai}` | that species' reads mapped to its own reference |
+| `species_screen/counts/<sample>.species_screen.tab.txt` | per species: reads assigned and k-mer breadth, from the screen of the cleaned reads |
+| `fastp_and_filter_info/<sample>.fastp.json.gz` | fastp QC |
+| `fastp_and_filter_info/<sample>_totalReadCounts.tsv.gz` | reads kept and filtered by every pass, host and contaminant; the `filter` column names the pass |
+| `fastp_and_filter_info/<sample>_filteredByChrom.tsv.gz` | which contigs the filtered reads went to, same `filter` column |
+| `fastp_and_filter_info/<species>/<sample>_final_summary.tsv.gz` | one row per sample and species: fastp, host and contaminant losses, and the final BAM's mapped percentages |
+
+The contaminant columns of `_final_summary.tsv.gz` are `NA` when no contaminant filter ran, and the final-BAM
+percentages are then over the host-kept reads instead of the contaminant-cleaned ones. Counts in these files are
+reads, not pairs, despite the `*Pairs` condition names.
 
 ```bash
 nextflow run elucidatornf/wgs_preprocess_plasmodium.nf \

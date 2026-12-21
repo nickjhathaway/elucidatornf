@@ -21,22 +21,12 @@ def pwAssemblyComplete(dir) {
 
 
 // what population clustering needs to call variants on its final haplotypes, an empty file for the genome dir when variant calling is off
-def variantCallSetup(bed_ch, genome_fnp, gff_fnp, known_amino_acid_changes_fnp, pairwise_comps) {
+def variantCallSetup(bed_ch, genome_refs, known_amino_acid_changes_fnp, pairwise_comps) {
     if (!params.do_variant_calling) {
         return noPopClusteringVariantCalls()
     }
-    // Variant calling needs the genome's GFF (derived from the genome file name).
-    // Fail early with a clear message instead of letting the variant caller error
-    // out downstream on a non-existent annotation file.
-    if (!file(gff_fnp).exists()) {
-        error """
-Variant calling requested (--do_variant_calling) but the genome GFF was not found:
-  ${gff_fnp}
-Expected at <genome_dir>/info/gff/${file("${genome_fnp}").getBaseName()}.gff. Add the GFF for '${file("${genome_fnp}").getBaseName()}' and re-run.
-"""
-    }
     def vc_args = popClusteringVariantCallArgs(pairwise_comps)
-    return bed_ch.map { bed -> tuple(file("${genome_fnp}").getParent(), file("${genome_fnp}").getBaseName(), file(gff_fnp), file(known_amino_acid_changes_fnp), bed, vc_args) }
+    return bed_ch.map { bed -> tuple(file(genome_refs.genome_dir), genome_refs.primary_genome, file(genome_refs.gff_fnp), file(known_amino_acid_changes_fnp), bed, vc_args) }
 }
 
 
@@ -46,21 +36,17 @@ workflow PATHWEAVER_EXTRACT_REGIONS_AND_POP_CLUSTER {
     bams_dir  // Directory containing BAM files
     bed_fnp_ch  // Path to the BED file
 
-    genome_fnp // Path to the genome file
+    genome_refs // the genome, its gff and known amino acid changes, from GenomeRefs.resolveSingleGenome()
     results_dir // Directory to store results
     meta_fnp //meta file
 
     main:
 
     // get possible genome
-    top_genome_info = file("${genome_fnp}").getParent().getParent()
-    genome_base_name = file("${genome_fnp}").getBaseName()
-    genome_twobit_fnp = file("${file("${genome_fnp}").getParent()}/${genome_base_name}.2bit")
-    gff_fnp = file("${top_genome_info}/info/gff/${genome_base_name}.gff")
-    known_amino_acid_changes_fnp = params.empty_file_fnp
-    if(file("${top_genome_info}/info/drug_resistant_aaPositions.tsv").exists()){
-        known_amino_acid_changes_fnp = file("${top_genome_info}/info/drug_resistant_aaPositions.tsv")
-    }
+    genome_base_name = genome_refs.primary_genome
+    genome_twobit_fnp = file("${genome_refs.genome_dir}/${genome_refs.primary_genome}.2bit")
+    gff_fnp = file(genome_refs.gff_fnp)
+    known_amino_acid_changes_fnp = genome_refs.known_aa_changes_fnp ?: params.empty_file_fnp
 
     // Create output directories
     pop_clus_dir = file("${results_dir}/reports/populationClustering/")
@@ -83,15 +69,16 @@ workflow PATHWEAVER_EXTRACT_REGIONS_AND_POP_CLUSTER {
     }
 
 
-    // Construct a channel of tuples (BAM, BAI, bed, genome_dir, primary_genome, results_dir)
+    // Construct a channel of tuples (BAM, BAI, bed, genome_dir, primary_genome, selected_genomes, results_dir)
     input_ch = bed_fnp_ch.combine(samples).map {bed_fnp, samp ->
         tuple(
             samp,
             file("${bams_dir}/${samp}${params.bams_file_ending}"),
             file("${bams_dir}/${samp}${params.bams_file_ending}.bai"),
             file("${bed_fnp}"),
-            file("${genome_fnp}").getParent(),
-            file("${genome_fnp}").getBaseName(),
+            file(genome_refs.genome_dir),
+            genome_refs.primary_genome,
+            genome_refs.selected_genomes,
             file("${results_dir}").baseName,
             reports_dir.toString()
         )
@@ -99,11 +86,11 @@ workflow PATHWEAVER_EXTRACT_REGIONS_AND_POP_CLUSTER {
 
     // Skip samples whose assemblies already exist: channel the existing output
     // directly instead of re-running the (expensive) extraction + copy-in/out.
-    assembly_inputs = input_ch.branch { sample, bam_fnp, bam_bai_fnp, bed_fnp, gdir, primary_genome, dirstub, pub_dir ->
+    assembly_inputs = input_ch.branch { sample, bam_fnp, bam_bai_fnp, bed_fnp, gdir, primary_genome, selected_genomes, dirstub, pub_dir ->
         done: pwAssemblyComplete("${pub_dir}/${sample}_${dirstub}")
             return file("${pub_dir}/${sample}_${dirstub}")
         todo: true
-            return tuple(sample, bam_fnp, bam_bai_fnp, bed_fnp, gdir, primary_genome, dirstub, pub_dir)
+            return tuple(sample, bam_fnp, bam_bai_fnp, bed_fnp, gdir, primary_genome, selected_genomes, dirstub, pub_dir)
     }
 
     // run PathWeaver only on samples that still need it
@@ -127,7 +114,7 @@ workflow PATHWEAVER_EXTRACT_REGIONS_AND_POP_CLUSTER {
 
     // run population clustering, calling variants on the final haplotypes when variant calling is on
     PATHWEAVER_POP_CLUSTERING(file("${results_dir}").baseName, file("${meta_fnp}"), assemblies_root, pop_clus_dir.toString(), file("${samples_file}"), file(params.primers_fnp ?: params.empty_file_fnp), genome_twobit_fnp,
-        variantCallSetup(bed_fnp_ch, genome_fnp, gff_fnp, known_amino_acid_changes_fnp, !params.vc_no_pairwise_comps))
+        variantCallSetup(bed_fnp_ch, genome_refs, known_amino_acid_changes_fnp, !params.vc_no_pairwise_comps))
 
     channel.empty().set { variant_calling_reports_dir }
 
@@ -142,7 +129,7 @@ workflow PATHWEAVER_EXTRACT_REGIONS_AND_POP_CLUSTER {
         COMBINE_VARIANT_CALLS (
             bed_fnp_ch,
             PATHWEAVER_POP_CLUSTERING.out.all_selected_clusters_info,
-            file("${genome_fnp}").getParent(),
+            file(genome_refs.genome_dir),
             genome_base_name,
             file(gff_fnp),
             file(known_amino_acid_changes_fnp),
@@ -173,7 +160,7 @@ workflow PATHWEAVER_EXTRACT_REGIONS_AND_POP_CLUSTER_WITH_TRIM_BED {
     bams_dir  // Directory containing BAM files
     bed_fnp_ch  // Path to the BED file
     trim_bed_fnp_ch  // Path to the BED file
-    genome_fnp // Path to the genome file
+    genome_refs // the genome, its gff and known amino acid changes, from GenomeRefs.resolveSingleGenome()
     results_dir // Directory to store results
     meta_fnp //meta file
     previous_pop_dir_ch // reference sequences for each trimmed target, <target>.fasta, haplotypes matching them are named after them, an empty file turns this off
@@ -181,15 +168,11 @@ workflow PATHWEAVER_EXTRACT_REGIONS_AND_POP_CLUSTER_WITH_TRIM_BED {
     main:
 
     // get possible genome
-    top_genome_info = file("${genome_fnp}").getParent().getParent()
-    genome_base_name = file("${genome_fnp}").getBaseName()
-    genome_dir_info = file("${genome_fnp}").getParent()
-    genome_twobit_fnp = file("${genome_dir_info}/${genome_base_name}.2bit")
-    gff_fnp = file("${top_genome_info}/info/gff/${genome_base_name}.gff")
-    known_amino_acid_changes_fnp = params.empty_file_fnp
-    if(file("${top_genome_info}/info/drug_resistant_aaPositions.tsv").exists()){
-        known_amino_acid_changes_fnp = file("${top_genome_info}/info/drug_resistant_aaPositions.tsv")
-    }
+    genome_base_name = genome_refs.primary_genome
+    genome_dir_info = file(genome_refs.genome_dir)
+    genome_twobit_fnp = file("${genome_refs.genome_dir}/${genome_refs.primary_genome}.2bit")
+    gff_fnp = file(genome_refs.gff_fnp)
+    known_amino_acid_changes_fnp = genome_refs.known_aa_changes_fnp ?: params.empty_file_fnp
 
     // Create output directories
     full_pop_clus_dir = file("${results_dir}/reports/full/populationClustering/")
@@ -213,26 +196,27 @@ workflow PATHWEAVER_EXTRACT_REGIONS_AND_POP_CLUSTER_WITH_TRIM_BED {
                 }
     }
 
-    // Construct a channel of tuples (BAM, BAI, bed, genome_dir, primary_genome, results_dir)
+    // Construct a channel of tuples (BAM, BAI, bed, genome_dir, primary_genome, selected_genomes, results_dir)
     input_ch = bed_fnp_ch.combine(samples).map {bed_fnp, samp ->
         tuple(
             samp,
             file("${bams_dir}/${samp}${params.bams_file_ending}"),
             file("${bams_dir}/${samp}${params.bams_file_ending}.bai"),
             file("${bed_fnp}"),
-            file("${genome_fnp}").getParent(),
-            file("${genome_fnp}").getBaseName(),
+            file(genome_refs.genome_dir),
+            genome_refs.primary_genome,
+            genome_refs.selected_genomes,
             file("${results_dir}").baseName,
             reports_dir.toString()
         )
     }
     // Skip samples whose assemblies already exist: channel the existing output
     // directly instead of re-running the (expensive) extraction + copy-in/out.
-    assembly_inputs = input_ch.branch { sample, bam_fnp, bam_bai_fnp, bed_fnp, gdir, primary_genome, dirstub, pub_dir ->
+    assembly_inputs = input_ch.branch { sample, bam_fnp, bam_bai_fnp, bed_fnp, gdir, primary_genome, selected_genomes, dirstub, pub_dir ->
         done: pwAssemblyComplete("${pub_dir}/${sample}_${dirstub}")
             return file("${pub_dir}/${sample}_${dirstub}")
         todo: true
-            return tuple(sample, bam_fnp, bam_bai_fnp, bed_fnp, gdir, primary_genome, dirstub, pub_dir)
+            return tuple(sample, bam_fnp, bam_bai_fnp, bed_fnp, gdir, primary_genome, selected_genomes, dirstub, pub_dir)
     }
 
     // run PathWeaver only on samples that still need it
@@ -257,11 +241,11 @@ workflow PATHWEAVER_EXTRACT_REGIONS_AND_POP_CLUSTER_WITH_TRIM_BED {
     //run population clustering, calling variants on the final haplotypes when variant calling is on
     //run with full region
     PATHWEAVER_POP_CLUSTERING(              file("${results_dir}").baseName, file("${meta_fnp}"), assemblies_root, full_pop_clus_dir.toString(), file("${samples_file}"), file(params.primers_fnp ?: params.empty_file_fnp), genome_twobit_fnp,
-                                            variantCallSetup(bed_fnp_ch, genome_fnp, gff_fnp, known_amino_acid_changes_fnp, false))
+                                            variantCallSetup(bed_fnp_ch, genome_refs, known_amino_acid_changes_fnp, false))
     //run with inner trimmed region
     PATHWEAVER_POP_CLUSTERING_WITH_TRIM_BED(file("${results_dir}").baseName, file("${meta_fnp}"), assemblies_root, trimmed_pop_clus_dir.toString(),
                                             trim_bed_fnp_ch, genome_twobit_fnp, file("${samples_file}"), file(params.primers_fnp ?: params.empty_file_fnp),
-                                            variantCallSetup(trim_bed_fnp_ch, genome_fnp, gff_fnp, known_amino_acid_changes_fnp, !params.vc_no_pairwise_comps),
+                                            variantCallSetup(trim_bed_fnp_ch, genome_refs, known_amino_acid_changes_fnp, !params.vc_no_pairwise_comps),
                                             previous_pop_dir_ch)
     channel.empty().set { variant_calling_reports_dir }
     channel.empty().set { trimmed_variant_calling_reports_dir }
@@ -279,7 +263,7 @@ workflow PATHWEAVER_EXTRACT_REGIONS_AND_POP_CLUSTER_WITH_TRIM_BED {
         COMBINE_VARIANT_CALLS (
             bed_fnp_ch,
             PATHWEAVER_POP_CLUSTERING.out.all_selected_clusters_info,
-            file("${genome_fnp}").getParent(),
+            file(genome_refs.genome_dir),
             genome_base_name,
             file(gff_fnp),
             file(known_amino_acid_changes_fnp),
@@ -295,7 +279,7 @@ workflow PATHWEAVER_EXTRACT_REGIONS_AND_POP_CLUSTER_WITH_TRIM_BED {
         COMBINE_VARIANT_CALLS_ON_TRIMMED (
             trim_bed_fnp_ch,
             PATHWEAVER_POP_CLUSTERING_WITH_TRIM_BED.out.all_selected_clusters_info,
-            file("${genome_fnp}").getParent(),
+            file(genome_refs.genome_dir),
             genome_base_name,
             file(gff_fnp),
             file(known_amino_acid_changes_fnp),

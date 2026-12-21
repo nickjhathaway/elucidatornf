@@ -64,6 +64,7 @@ moved or copied anywhere: no file in it refers to a path outside it.
 | `species_kmer_db/` | species k-mer screen database (canonical 31-mers unique to each species) |
 | `final_refs/`, `final_refs.tsv` | the reference each species' reads are mapped to: Pf3D7, PvP01, PmUG01, Poc221, Pow222, PkH |
 | `genome_sources.tsv` | every genome used: accession, where it was used, what was changed, and its keys in `references.bib` |
+| `PROVENANCE.md` | how each genome in this package was built from those assemblies, with the commands |
 | `references.bib` | the publications and data records to credit |
 | `setup_resource_dir.sh` | checks the files and builds missing indexes |
 | `md5sum.txt` | checksums of every other file; check with `md5sum -c md5sum.txt` |

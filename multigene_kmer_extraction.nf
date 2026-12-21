@@ -12,8 +12,17 @@ main:
     if (params.outdir == null) {
         error "flag '--outdir' must be specified!"
     }
-    if ((params.mke_kmer_set_dir == null) == (params.mke_kmer_table == null)) {
-        error "give one of '--mke_kmer_set_dir' (elucidator findUniqKmersFromGenomeSubRegionsMultiple --dout) or '--mke_kmer_table', not both"
+    // without either flag the P. falciparum sets of --genome_ref_dir
+    def kmer_set_dir = params.mke_kmer_set_dir
+    if (kmer_set_dir == null && params.mke_kmer_table == null && params.genome_ref_dir) {
+        if (params.species && params.species.toString().trim().toLowerCase() != "pf") {
+            error "--genome_ref_dir only has k-mer sets for --species pf, give --mke_kmer_set_dir or --mke_kmer_table"
+        }
+        kmer_set_dir = "${params.genome_ref_dir}/kmer_sets/multigene"
+        log.info "k-mer sets: ${kmer_set_dir}  [--genome_ref_dir]"
+    }
+    if ((kmer_set_dir == null) == (params.mke_kmer_table == null)) {
+        error "give one of '--mke_kmer_set_dir' (elucidator findUniqKmersFromGenomeSubRegionsMultiple --dout), '--mke_kmer_table' or '--genome_ref_dir', not both"
     }
     if ((params.bams_dir == null) == (params.input_fastq_dir == null)) {
         error "give one of '--bams_dir' (with '--bams_file_ending') or '--input_fastq_dir', not both"
@@ -23,13 +32,13 @@ main:
         error "input directory does not exist: ${input_dir}"
     }
     // a k-mer set dir holds the table and refs/<set>.fasta; a bare table has refs only from --mke_kmer_refs_dir
-    def kmer_table = params.mke_kmer_set_dir
-        ? file("${params.mke_kmer_set_dir}/kmerSets.tsv.gz")
+    def kmer_table = kmer_set_dir
+        ? file("${kmer_set_dir}/kmerSets.tsv.gz")
         : file(params.mke_kmer_table)
     if (!kmer_table.exists()) {
         error "k-mer table does not exist: ${kmer_table}"
     }
-    def refs_dir = params.mke_kmer_set_dir ? "${params.mke_kmer_set_dir}/refs" : params.mke_kmer_refs_dir
+    def refs_dir = kmer_set_dir ? "${kmer_set_dir}/refs" : params.mke_kmer_refs_dir
     if (refs_dir != null && !file(refs_dir).isDirectory()) {
         error "refs directory does not exist: ${refs_dir}"
     }
