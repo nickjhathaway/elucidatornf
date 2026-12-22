@@ -2,8 +2,9 @@
 nextflow.enable.dsl = 2
 
 /*
-    Plasmodium species screen of BAMs from the Pf-only WGS pipelines (wgs_preprocess_pf.nf,
-    wgs_host_depletion_pf.nf), to find samples that need wgs_preprocess_plasmodium.nf.
+    Plasmodium species screen of BAMs from the single-species WGS pipelines
+    (wgs_preprocess_one_species.nf, wgs_host_depletion.nf), to find samples that need
+    wgs_preprocess_plasmodium.nf.
 
     Per BAM: pairs with both mates aligned to Pf3D7 within --bam_screen_max_divergence are
     counted as Pf, and pairs on an organelle contig are only counted. Every other pair

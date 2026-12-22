@@ -1,7 +1,10 @@
 # How these files were made
 
 The sequence in this package is other groups' work, repackaged; this records what it was built from and how.
-`references.bib` has the publications to cite.
+`references.bib` has the publications to cite, and `genome_sources.tsv` the accession and the changes for each.
+
+`build_rnaseq_refs.sh` assembles the directory from those sources and checks every copy against its source's md5.
+The commands below are what made the sources themselves, which is the part that cannot be repeated from the package.
 
 Downloads, October 2025 unless noted:
 
@@ -30,9 +33,18 @@ salmon index -t gentrome_dual.fa.gz -d decoys_dual.txt -i salmon_dual_hs38_pf3d7
 human transcripts have to come first: building with the Pf transcripts first moved Pf counts on raw reads by 0.15-1.7%.
 The shipped index is salmon 2.8.0 (19 October 2026; the first build used 1.10.3), 523,292 references, 722 decoys.
 
-Building it takes about 11 minutes at 16 threads, peaks at 16.4 GB of memory, and the index is 9.6 GB. Rebuilding
-needs the two human files downloaded again (they are not in this package) with the Pf genome from `pf_genome.fasta.gz`
-and the Pf transcripts from `host2_genome.fasta`, whose Pf half is the same Ensembl cDNA.
+Building it takes about 11 minutes at 16 threads, peaks at 16.4 GB of memory, and the index is 9.6 GB (arwen,
+2026-12-18: 11 min 17 s). `gentrome_dual.fa.gz` and `decoys_dual.txt` are in `salmon_build/`, so the index can be
+rebuilt here at any time with the salmon that will quantify; `elucidatornf/assets/reference_setup` does that.
+
+Rebuilding the **gentrome** itself needs one file that is not in this package, GENCODE's `GRCh38.p14.genome.fa.gz`:
+its human transcripts are the human half of `host2_genome.fasta` (named in `host2_remove_contigs.txt`), its Pf
+transcripts the other half, and its Pf decoys `pf_genome.fasta.gz`. The core reference package's NCBI
+`host/GRCh38.p14.fasta` can stand in for the GENCODE genome once its IUPAC ambiguity codes are written as N, which
+is what GENCODE does: checked on arwen 2026-12-18, 702 of the 706 human decoy sequences are then identical
+(`KI270825.1`, `KI270721.1`, `KI270734.1`, `KI270752.1` differ, 481 kb in all), and two samples quantified against an
+index built that way — raw and human-removed — gave the same Pf counts as the shipped index.
+`elucidatornf/assets/reference_setup/make_salmon_gentrome.sh` is that recipe, ordering included.
 
 ## Host filter genomes
 
@@ -56,9 +68,9 @@ and the gentrome all rebuild byte-identical from these commands (December 2026).
 
 ## k-mer tables
 
-The same two tables as the core reference package's `kmer_sets/rnaseq/`: 19-mers of Pf3D7 unique to each gene set, with
-the two mycoplasmas added. The core package's `PROVENANCE.md` has the commands. The filter table is the four rRNA gene
-sets, the sort table 58 gene sets.
+`build_rnaseq_refs.sh` copies these from the core reference package's `kmer_sets/rnaseq/`, so the two hold the same
+bytes: 19-mers of Pf3D7 unique to each gene set, with the two mycoplasmas added. The core package's `PROVENANCE.md`
+has the commands. The filter table is the four rRNA gene sets, the sort table 58 gene sets.
 
 A variant that also holds human rRNA and globin k-mers was tried, built by adding the T2T rRNA transcripts and the
 GENCODE `HB[AB]` transcripts with `elucidator addToUniqKmersSet`. It is not in this package. SILVA's "human" rRNA
@@ -66,9 +78,10 @@ entries looked unreliable, so the T2T rRNA was used instead where that variant w
 
 ## HMMs
 
-The multigene-family models, as described in the core reference package's `PROVENANCE.md`. The copies here are the
-builds that were current when this directory was assembled: rifins February 2025, stevors **March 2022** (the core
-package now ships the May 2024 build), surfins May 2022, var domains October 2024.
+The multigene-family models, as described in the core reference package's `PROVENANCE.md`. `build_rnaseq_refs.sh`
+copies them from that package, so the two hold the same builds. A directory assembled before 2026-12-21 has the
+builds that were current when it was made instead: rifins February 2025, stevors **March 2022** (the core package
+ships the May 2024 build), surfins May 2022, var domains October 2024.
 
 ## Single-cell reference
 

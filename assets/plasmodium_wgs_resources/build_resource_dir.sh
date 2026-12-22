@@ -15,6 +15,7 @@ set -euo pipefail
 OUT=${1:?usage: build_resource_dir.sh <out dir> [archive dir]}
 ARCHIVE_DIR=${2:-}
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+REPO=$(cd "$HERE/../.." && pwd)
 SRC=${SRC:-/tank/data/plasmodium/wgs_species_pan_genomes}
 KMER_DB=${KMER_DB:-$SRC/species_kmer_db/v4_placed}
 FINAL_REFS_TABLE=${FINAL_REFS_TABLE:-$SRC/plasmodium_species_final_refs.tsv}
@@ -34,6 +35,11 @@ add_bwa_genome() { local e; for e in "" .fai .amb .ann .bwt .pac .sa; do add "$1
 add_mmi() { local m=${1%.fasta}.mmi; add "$m" "$2/$(basename "$m")"; }
 
 SPECIES=allPfPvPmPocPowPk
+# Where the host filter genomes go in the package. They are the species pan-genomes combined with a masked human
+# genome and the mycoplasmas, not plain host genomes, and the genome reference package's host/ holds those, so the
+# name says filter. The build tree they are copied from is still $SRC/host_genomes.
+HOST_DIR=host_filter_genomes
+HOST_RESIDUAL_DIR=host_residual_filter
 manifest=$TMP/manifest.tsv
 param() { printf '%s\t%s\n' "$1" "$2" >> "$manifest"; }
 printf 'param\tpath\n' > "$manifest"
@@ -42,14 +48,14 @@ n=0
 for ref in T2T-CHM13v2.0 GRCh38.p14; do
   n=$((n + 1))
   g=${SPECIES}_maxcrossmasked-${ref}_mycoplasma
-  add_bwa_genome "$SRC/host_genomes/$g.fasta" host_genomes
-  add_mmi "$SRC/host_genomes/$g.fasta" host_genomes
-  add "$SRC/host_genomes/${g}_contig_labels.tsv" "host_genomes/${g}_contig_labels.tsv"
-  add "$SRC/host_genomes/${ref}_human_myco_chroms.txt" "host_genomes/${ref}_human_myco_chroms.txt"
-  param "wgs_host${n}_filter_genome_fasta_fnp" "host_genomes/$g.fasta"
-  param "wgs_host${n}_filter_contigs_fnp" "host_genomes/${ref}_human_myco_chroms.txt"
+  add_bwa_genome "$SRC/host_genomes/$g.fasta" "$HOST_DIR"
+  add_mmi "$SRC/host_genomes/$g.fasta" "$HOST_DIR"
+  add "$SRC/host_genomes/${g}_contig_labels.tsv" "$HOST_DIR/${g}_contig_labels.tsv"
+  add "$SRC/host_genomes/${ref}_human_myco_chroms.txt" "$HOST_DIR/${ref}_human_myco_chroms.txt"
+  param "wgs_host${n}_filter_genome_fasta_fnp" "$HOST_DIR/$g.fasta"
+  param "wgs_host${n}_filter_contigs_fnp" "$HOST_DIR/${ref}_human_myco_chroms.txt"
 done
-for bed in "$SRC"/host_genomes/masks/*.bed; do add "$bed" "host_genomes/masks/$(basename "$bed")"; done
+for bed in "$SRC"/host_genomes/masks/*.bed; do add "$bed" "$HOST_DIR/masks/$(basename "$bed")"; done
 
 g=${SPECIES}_reagent_contaminants_mycoplasma
 add_bwa_genome "$SRC/contam_filter/$g.fasta" contam_filter
@@ -59,10 +65,17 @@ add "$SRC/contam_filter/contam_myco_chroms.txt" contam_filter/contam_myco_chroms
 param wgs_contam_filter_genome_fasta_fnp "contam_filter/$g.fasta"
 param wgs_contam_filter_contigs_fnp contam_filter/contam_myco_chroms.txt
 
-add_bwa_genome "$SRC/separation_genome/$SPECIES.fasta" separation_genome
-add "$SRC/separation_genome/${SPECIES}_contig_labels.tsv" "separation_genome/${SPECIES}_contig_labels.tsv"
+# the separation genome is derived, not copied: clean_separation_genome.py drops the PkH archived contigs and
+# masks telomere heptamer, so it is built into the package below rather than added to the copy list
 param species_separation_genome_fasta_fnp "separation_genome/$SPECIES.fasta"
 param species_separation_contig_labels_fnp "separation_genome/${SPECIES}_contig_labels.tsv"
+
+# The residual-host filter genome is neither copied nor built here: it is the cleaned separation genome above
+# concatenated with an UNMASKED host genome, and both halves already ship -- the parasite half in this package, the
+# human half as the genome reference package's host/T2T-CHM13v2.0.fasta. Shipping the join would be a third copy of
+# 3.4 GB, so make_host_residual_genome.sh (copied into the package) assembles it after download instead.
+param wgs_host_residual_filter_genome_fasta_fnp "$HOST_RESIDUAL_DIR/${SPECIES}_host.fasta"
+param wgs_host_residual_filter_contig_labels_fnp "$HOST_RESIDUAL_DIR/${SPECIES}_host_contig_labels.tsv"
 
 for f in "$KMER_DB"/*; do
   case $(basename "$f") in md5sum.txt|manifest.json) ;; *) add "$f" "species_kmer_db/$(basename "$f")" ;; esac
@@ -82,7 +95,25 @@ tr '\t' '\n' < "$copies" | (cd "$TMP" && xargs -d '\n' -n2 -P "$JOBS" cp -L)
 # the build paths in the database's manifest mean nothing elsewhere
 sed -E 's#("(derivedFrom|subsetDir)" : ")[^"]*/#\1#' "$KMER_DB/manifest.json" > "$TMP/species_kmer_db/manifest.json"
 cp "$HERE"/{README.md,PROVENANCE.md,genome_sources.tsv,references.bib,setup_resource_dir.sh} "$TMP"/
+# the cross-package index builder, so a download has it too
+mkdir -p "$TMP/reference_setup"
+cp "$REPO/assets/reference_setup"/* "$TMP/reference_setup"/
+# and the assembler for the residual-host filter genome, which is derived after download rather than shipped
+cp "$HERE/make_host_residual_genome.sh" "$TMP/"
 chmod -R u+w,a+rX "$TMP"
+
+log "deriving the separation genome"
+mkdir -p "$TMP/separation_genome"
+"$HERE/clean_separation_genome.py" \
+  --in-fasta "$SRC/separation_genome/$SPECIES.fasta" \
+  --in-labels "$SRC/separation_genome/${SPECIES}_contig_labels.tsv" \
+  --out-fasta "$TMP/separation_genome/$SPECIES.fasta" \
+  --out-labels "$TMP/separation_genome/${SPECIES}_contig_labels.tsv" \
+  --report "$TMP/separation_genome/${SPECIES}_cleaning_report.tsv"
+samtools faidx "$TMP/separation_genome/$SPECIES.fasta"
+log "bwa index of the separation genome"
+bwa index "$TMP/separation_genome/$SPECIES.fasta" 2> "$TMP/separation_genome/bwa_index.log"
+
 
 log "checksums of the copies"
 # drop the copies from the page cache first, so the md5s are of what is on disk
@@ -94,9 +125,12 @@ log "checksums of the copies"
 
 log "comparing with the sources"
 recorded=$TMP/.recorded   # md5<TAB>source directory name/file name, from the md5 lists made when the files were built
-{ for d in host_genomes contam_filter; do awk -v d=$d '{n=$2; sub(/.*\//, "", n); print $1"\t"d"/"n}' "$SRC/$d"/*.md5; done
-  awk '{n=$2; sub(/.*\//, "", n); print $1"\tseparation_genome/"n}' "$SRC"/separation_genome/*.md5
+{ for d in "host_genomes:$HOST_DIR" contam_filter:contam_filter; do
+    awk -v d="${d#*:}" '{n=$2; sub(/.*\//, "", n); print $1"\t"d"/"n}' "$SRC/${d%%:*}"/*.md5
+  done
   awk '{print $1"\tspecies_kmer_db/"$2}' "$KMER_DB/md5sum.txt"; } > "$recorded"
+# separation_genome/ is derived here, so it has no source to compare against; md5sum.txt still covers it.
+# host_residual_filter/ is not built here at all -- make_host_residual_genome.sh assembles it after download
 awk -F'\t' 'NR==FNR{r[$2]=1; next} !($2 in r){print $1"\n"$2}' "$recorded" "$copies" \
   | xargs -d '\n' -n2 -P "$JOBS" sh -c 'printf "%s\t%s\n" "$(md5sum < "$1" | cut -d" " -f1)" "$2"' _ > "$TMP/.source_md5s"
 awk 'FILENAME==ARGV[1]{got[$2]=$1; next}
@@ -121,8 +155,8 @@ if [ -n "$ARCHIVE_DIR" ]; then
   cd "$links"
   find -L "$name" -type f | sort > all
   grep -vE '\.(bwt|sa|pac|amb|ann|mmi)$' all > core
-  grep -E '/host_genomes/.*\.(bwt|sa|pac|amb|ann)$' all > human_bwa
-  grep -E '/host_genomes/.*\.mmi$' all > human_minimap2
+  grep -E "/$HOST_DIR/.*\.(bwt|sa|pac|amb|ann)\$" all > human_bwa
+  grep -E "/$HOST_DIR/.*\.mmi\$" all > human_minimap2
   log "writing the archives"
   zip -q -X -@ "$ARCHIVE_DIR/$name.zip" < core & core_pid=$!
   zip -q -X -@ "$ARCHIVE_DIR/${name}_human_bwa_indexes.zip" < human_bwa & bwa_pid=$!

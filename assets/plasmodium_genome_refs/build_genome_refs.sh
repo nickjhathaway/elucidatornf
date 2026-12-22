@@ -13,6 +13,7 @@ set -euo pipefail
 OUT=${1:?usage: build_genome_refs.sh <out dir> [archive dir]}
 ARCHIVE_DIR=${2:-}
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+REPO=$(cd "$HERE/../.." && pwd)
 PLASMODIUM=${PLASMODIUM:-/tank/data/plasmodium/genomes/plasmodiumRefGenomesPlusOtherPf}
 # PvP01 and Pow222 with human-like and adapter sequence masked
 MASKED=${MASKED:-/tank/data/plasmodium/plasmodium_wgs_resources/v1/final_refs}
@@ -60,7 +61,8 @@ while IFS=$'\t' read -r genome species _ _ fasta gff _; do
     add "$PLASMODIUM/info/gff/$genome.gff" "$gff"
   fi
 done < <(tail -n +2 "$HERE/genomes.tsv")
-for f in drug_resistant_aaPositions.tsv drug_resistant_aaPositions.bed drug_resistant_aaPositions_locs.tsv; do add "$PLASMODIUM/info/$f" "info/$f"; done
+# prefixed on the way in: these are Pf-only, and this directory now carries every species
+for f in drug_resistant_aaPositions.tsv drug_resistant_aaPositions.bed drug_resistant_aaPositions_locs.tsv; do add "$PLASMODIUM/info/$f" "info/pf_$f"; done
 
 for f in kmerSets.tsv.gz nonUniqueKmers_kmerSets.tsv.gz setInfo.tsv; do add "$MULTIGENE_KMER_SET/$f" "kmer_sets/multigene/$f"; done
 for f in "$MULTIGENE_KMER_SET"/beds/*.bed "$MULTIGENE_KMER_SET"/refs/*.fasta; do add "$f" "kmer_sets/multigene/${f#"$MULTIGENE_KMER_SET"/}"; done
@@ -77,7 +79,11 @@ add_gz "$BEDS/vars/allVarSuperHmmsVar2csaSubHmmsIntron1From13Hmms.txt" hmms/hmm_
 add_gz "$BEDS/vars/allVarSuperTranslatedHmmsVar2csaSubTranslatedHmms.txt" hmms/hmm_vars_protein.txt.gz
 add_gz "$BEDS/vars/allVarSubTranslatedHmmsVar2csaSubTranslatedHmms.txt" hmms/hmm_vars_subdomains_protein.txt.gz
 
-for f in README.md genomes.tsv genome_sources.tsv references.bib PROVENANCE.md setup_genome_refs.sh; do add "$HERE/$f" "$f"; done
+for f in README.md genomes.tsv genome_sources.tsv references.bib PROVENANCE.md setup_genome_refs.sh \
+         host_contamination.py; do add "$HERE/$f" "$f"; done
+# the cross-package index builder, so a download has it too
+while IFS= read -r f; do add "$REPO/assets/reference_setup/$f" "reference_setup/$f"; done \
+  < <(cd "$REPO/assets/reference_setup" && find . -maxdepth 1 -type f ! -name '.*' -printf '%P\n' | sort)
 
 log "copying $(wc -l < "$copies") files"
 cut -f2 "$copies" | xargs -n1 dirname | sort -u | while read -r d; do mkdir -p "$TMP/$d"; done
@@ -127,6 +133,9 @@ if [ -n "$ARCHIVE_DIR" ]; then
   zips=("$name.zip")
   pids=()
   find -L "$name" -type f ! -path "$name/host/*" | sort | zip -q -X -@ "$ARCHIVE_DIR/$name.zip" & pids+=($!)
+  # One archive per human genome, published with the WGS resource record rather than this one: WGS work needs the
+  # unmasked human genomes anyway, and this way a download of just the Plasmodium references does not carry them.
+  # They still unpack into this package's host/, which is where genomes.tsv points.
   for h in "${hosts[@]}"; do
     zips+=("${name}_human_$h.zip")
     printf '%s\n' "$name/host/$h".{fasta,gff,md5} | zip -q -X -@ "$ARCHIVE_DIR/${name}_human_$h.zip" & pids+=($!)

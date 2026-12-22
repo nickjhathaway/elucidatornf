@@ -22,7 +22,9 @@ class GenomeRefs {
 
   static final String TABLE = "genomes.tsv"
   static final List<String> COLUMNS = ["genome", "species", "primary", "fasta", "gff", "drug_resistance_positions"]
-  static final String DRUG_TABLE = "drug_resistant_aaPositions.tsv"
+  // Pf-specific, and several species now share these directories, so the shipped name is prefixed.
+  // Genome directories built before that carry the unprefixed name, so both are looked for, new first.
+  static final List<String> DRUG_TABLES = ["pf_drug_resistant_aaPositions.tsv", "drug_resistant_aaPositions.tsv"]
   static final String NONE = "none" // given for a file flag to go without the one of the directory
 
 /** A flag's value, null when it's unset, blank or false (the default of --vc_primary_genome) */
@@ -109,7 +111,7 @@ class GenomeRefs {
 
 /**
 * Known amino acid changes for variant calling: --known_amino_acid_changes_fnp, else the directory's table of the first
-* genome called against that has one, else info/drug_resistant_aaPositions.tsv next to the genome directory
+* genome called against that has one, else info/pf_drug_resistant_aaPositions.tsv next to the genome directory
 */
   private static void addKnownAaChanges(def params, Map refs, Map ref, boolean genomesFromRefDir) {
     refs.known_aa_changes_fnp = null
@@ -137,8 +139,9 @@ class GenomeRefs {
       }
     }
     if( !refs.genome_dir || genomesFromRefDir ) return
-    def beside = new File(new File(refs.genome_dir as String).absoluteFile.toPath().normalize().toFile().parentFile, "info/${DRUG_TABLE}")
-    if( beside.isFile() ) {
+    def info = new File(new File(refs.genome_dir as String).absoluteFile.toPath().normalize().toFile().parentFile, "info")
+    def beside = DRUG_TABLES.collect { name -> new File(info, name) }.find { table -> table.isFile() }
+    if( beside ) {
       refs.known_aa_changes_fnp = beside.path
       refs.sources.known_aa_changes_fnp = "found next to the genome directory"
     }

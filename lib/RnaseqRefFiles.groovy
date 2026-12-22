@@ -25,12 +25,52 @@ class RnaseqRefFiles {
 
   static final List<String> BWA_INDEX_EXTENSIONS = ['amb', 'ann', 'bwt', 'pac', 'sa']
 
+  // what the salmon index is rebuilt from when the salmon here cannot read the one that was given:
+  // param -> expected name under --rnaseq_ref_files_dir. Optional, like the joint quant inputs.
+  static final Map<String, String> SALMON_BUILD_EXPECTED = [
+    rnaseq_salmon_gentrome_fnp : 'salmon_build/gentrome_dual.fa.gz',
+    rnaseq_salmon_decoys_fnp   : 'salmon_build/decoys_dual.txt',
+  ]
+
   // joint quant inputs: param -> expected name under --rnaseq_ref_files_dir (plain or .gz).
   // Only needed when the joint quant runs; pf_transcripts falls back to the host2 FASTA.
   static final Map<String, String> JOINT_QUANT_EXPECTED = [
     rnaseq_pf_genome_fnp      : 'pf_genome.fasta',
     rnaseq_pf_transcripts_fnp : 'pf_transcripts.fasta',
   ]
+
+  // contaminant filter inputs: param -> expected name under --rnaseq_ref_files_dir. Only needed when that
+  // filter runs. The WGS resource package's contam_filter/ holds a genome that serves here unchanged, so
+  // these flags are usually pointed straight at it rather than the file being copied into the RNA-seq package.
+  static final Map<String, String> CONTAM_EXPECTED = [
+    rnaseq_contam_filter_genome_fasta_fnp : 'contam_filter_genome.fasta',
+    rnaseq_contam_filter_contigs_fnp      : 'contam_filter_contigs.txt',
+  ]
+
+  /**
+  * param -> path from the directory's manifest.tsv (param<TAB>path, relative to the directory), the way the WGS
+  * resource package does it: the files keep whatever descriptive names they were built with and the manifest says
+  * which is which, instead of each having to be renamed to a fixed name like host1_genome.fasta. A directory
+  * without a manifest falls back to the expected names above, so packages built before this still resolve.
+  * Returns [paths: param -> relative path, errors: [...]].
+  */
+  static Map readManifest(Path refDir) {
+    if( refDir == null || !Files.isDirectory(refDir) ) return [paths: [:], errors: []]
+    def manifest = refDir.resolve('manifest.tsv')
+    if( !Files.isRegularFile(manifest) ) return [paths: [:], errors: []]
+    def known = (EXPECTED.keySet() + SALMON_BUILD_EXPECTED.keySet() + JOINT_QUANT_EXPECTED.keySet() +
+                 CONTAM_EXPECTED.keySet()) as Set
+    def paths = [:]
+    def errors = []
+    manifest.readLines().each { line ->
+      if( !line.trim() || line.startsWith('#') || line.startsWith('param\t') ) return
+      def cols = line.split('\t')
+      if( cols.size() != 2 ) errors << "${manifest}: expected param<TAB>path, got '${line}'".toString()
+      else if( !known.contains(cols[0]) ) errors << "${manifest}: unknown param ${cols[0]}".toString()
+      else paths[cols[0]] = cols[1].trim()
+    }
+    return [paths: paths, errors: errors]
+  }
 
   /**
   * elucidator extractByCountingUniqKmersFromSets uses nonUniqueKmers_<table name> from the
@@ -53,6 +93,8 @@ class RnaseqRefFiles {
     def refDir = params.rnaseq_ref_files_dir ? toPath(params.rnaseq_ref_files_dir.toString()) : null
     if( refDir != null && !Files.isDirectory(refDir) )
       errors << "--rnaseq_ref_files_dir is not a directory: ${refDir}"
+    def manifest = readManifest(refDir as Path)
+    errors.addAll(manifest.errors)
 
     EXPECTED.each { param, expectedName ->
       def flagValue = params[param]
@@ -61,14 +103,68 @@ class RnaseqRefFiles {
         sources[param] = "--${param}"
       }
       else if( refDir != null ) {
-        files[param] = refDir.resolve(expectedName)
-        sources[param] = "--rnaseq_ref_files_dir (${expectedName})"
+        def named = manifest.paths[param] ?: expectedName
+        files[param] = refDir.resolve(named)
+        sources[param] = "--rnaseq_ref_files_dir (${named})"
       }
       else {
         errors << "no ${expectedName} given: set --rnaseq_ref_files_dir or --${param}"
       }
     }
     return [files: files, sources: sources, errors: errors]
+  }
+
+  /**
+  * What the salmon index can be rebuilt from, when it can. salmon refuses an index built by another version of
+  * itself, so the index that ships with a reference package pins the pipeline to one salmon; given the gentrome
+  * and the decoy list, the workflow builds its own instead of failing. Returns [enabled, files, sources, errors];
+  * enabled means --rnaseq_salmon_index_rebuild is on and both files are there.
+  */
+  static Map resolveSalmonBuild(Map params, Closure toPath) {
+    def files = [:]
+    def sources = [:]
+    def errors = []
+    def wanted = params.rnaseq_salmon_index_rebuild.toString().toBoolean()
+    def refDir = params.rnaseq_ref_files_dir ? toPath(params.rnaseq_ref_files_dir.toString()) as Path : null
+
+    def manifest = readManifest(refDir)
+    SALMON_BUILD_EXPECTED.each { param, expectedName ->
+      if( params[param] ) {
+        files[param] = toPath(params[param].toString())
+        sources[param] = "--${param}"
+      }
+      else if( refDir != null ) {
+        def candidate = refDir.resolve(manifest.paths[param] ?: expectedName)
+        if( Files.isRegularFile(candidate) ) {
+          files[param] = candidate
+          sources[param] = "--rnaseq_ref_files_dir (${expectedName})"
+        }
+      }
+    }
+
+    def missing = SALMON_BUILD_EXPECTED.keySet().findAll { param -> !files[param] }
+    if( wanted && !missing.isEmpty() && missing.size() < SALMON_BUILD_EXPECTED.size() )
+      errors << ("the salmon index can only be rebuilt from both of " + SALMON_BUILD_EXPECTED.values().join(' and ') +
+                 "; missing: " + missing.collect { param -> SALMON_BUILD_EXPECTED[param] }.join(', ')).toString()
+    files.each { param, f ->
+      if( !Files.isRegularFile(f) ) errors << "${param} does not exist: ${f}".toString()
+      else if( Files.size(f) == 0 ) errors << "${param} is empty: ${f}".toString()
+    }
+
+    def enabled = wanted && missing.isEmpty() && errors.isEmpty()
+    return [enabled: enabled, files: files, sources: sources, errors: errors]
+  }
+
+  static String describeSalmonBuild(Map build, Map params) {
+    if( !params.rnaseq_salmon_index_rebuild.toString().toBoolean() )
+      return '  salmon index rebuild: off (--rnaseq_salmon_index_rebuild false)'
+    if( !build.enabled )
+      return '  salmon index rebuild: not possible, no salmon_build/gentrome_dual.fa.gz and decoys_dual.txt'
+    def lines = SALMON_BUILD_EXPECTED.keySet().collect { param ->
+      "  ${param}: ${build.files[param]}  [${build.sources[param]}]".toString()
+    }
+    lines.add(0, '  salmon index rebuild: on, if this salmon cannot read the index given')
+    return lines.join('\n')
   }
 
   /**
@@ -87,6 +183,7 @@ class RnaseqRefFiles {
     if( !enabled ) return [enabled: false, files: files, sources: sources, hmms: hmms, errors: errors]
 
     def refDir = params.rnaseq_ref_files_dir ? toPath(params.rnaseq_ref_files_dir.toString()) as Path : null
+    def manifest = readManifest(refDir)
     def inRefDir = { String name ->
       if( refDir == null || !Files.isDirectory(refDir) ) return null
       return [name, "${name}.gz"].collect { n -> refDir.resolve(n) }.find { f -> Files.isRegularFile(f) }
@@ -97,7 +194,7 @@ class RnaseqRefFiles {
         sources[param] = "--${param}"
       }
       else {
-        def found = inRefDir(expectedName)
+        def found = inRefDir(manifest.paths[param] ?: expectedName)
         if( found ) {
           files[param] = found
           sources[param] = "--rnaseq_ref_files_dir (${found.fileName})"
@@ -162,6 +259,57 @@ class RnaseqRefFiles {
     return lines.join('\n')
   }
 
+  /**
+  * The reagent contaminant + mycoplasma filter's inputs, when it runs. Returns [enabled, files, sources,
+  * errors]; enabled means --rnaseq_contam_filter is on, in which case both inputs are required.
+  */
+  static Map resolveContam(Map params, Closure toPath) {
+    def files = [:]
+    def sources = [:]
+    def errors = []
+    if( !params.rnaseq_contam_filter.toString().toBoolean() )
+      return [enabled: false, files: files, sources: sources, errors: errors]
+
+    def refDir = params.rnaseq_ref_files_dir ? toPath(params.rnaseq_ref_files_dir.toString()) as Path : null
+    def manifest = readManifest(refDir)
+    CONTAM_EXPECTED.each { param, expectedName ->
+      if( params[param] ) {
+        files[param] = toPath(params[param].toString())
+        sources[param] = "--${param}"
+      }
+      else if( refDir != null && Files.isDirectory(refDir) ) {
+        def named = manifest.paths[param] ?: expectedName
+        if( Files.isRegularFile(refDir.resolve(named)) ) {
+          files[param] = refDir.resolve(named)
+          sources[param] = "--rnaseq_ref_files_dir (${named})"
+        }
+      }
+    }
+    def missing = CONTAM_EXPECTED.keySet().findAll { param -> !files[param] }
+    if( !missing.isEmpty() )
+      errors << ("the contaminant filter needs " + missing.collect { param -> "--${param}" }.join(' and ') +
+                 "; the WGS resource package's contam_filter/ holds a genome and contig list that serve here" +
+                 " unchanged, or turn it off with --rnaseq_contam_filter false").toString()
+    return [enabled: true, files: files, sources: sources, errors: errors]
+  }
+
+  /** The same genome and contig-list checks the host filters get, for the contaminant filter. */
+  static List<String> validateContam(Map contam) {
+    if( !contam.enabled ) return []
+    def genome = contam.files.rnaseq_contam_filter_genome_fasta_fnp as Path
+    def contigs = contam.files.rnaseq_contam_filter_contigs_fnp as Path
+    if( genome == null || contigs == null ) return []   // already reported by resolveContam
+    return checkGenomeFasta(genome, 'contaminant filter') +
+           checkContigsInGenome(contigs, genome, 'contaminant filter')
+  }
+
+  static String describeContam(Map contam) {
+    if( !contam.enabled ) return '  contaminant filter: off'
+    return CONTAM_EXPECTED.keySet().collect { param ->
+      "  ${param}: ${contam.files[param] ?: ''}  [${contam.sources[param]}]".toString()
+    }.join('\n')
+  }
+
   static List<String> checkFasta(Path f) {
     if( !Files.isRegularFile(f) ) return ['does not exist']
     if( Files.size(f) == 0 ) return ['is empty']
@@ -198,8 +346,13 @@ class RnaseqRefFiles {
     return lines.join('\n')
   }
 
-  /** Check every resolved file exists and looks like what it should be; returns problems found. */
-  static List<String> validate(Map files, Map sources) {
+  /** Check every resolved file exists and looks like what it should be; returns problems found.
+  *
+  * canRebuildSalmonIndex skips the salmon index checks: the workflow asks the salmon that is going to quantify
+  * instead, which is the only version that matters, and builds a new index when they do not match. Here we can
+  * only read what the index says about itself.
+  */
+  static List<String> validate(Map files, Map sources, boolean canRebuildSalmonIndex = false) {
     def errors = []
     def check = { String param, Closure test ->
       def f = files[param] as Path
@@ -219,7 +372,7 @@ class RnaseqRefFiles {
         checkContigsInGenome(f, genome, host)
       }
     }
-    check('rnaseq_salmon_index') { Path f -> checkSalmonIndex(f) }
+    if( !canRebuildSalmonIndex ) check('rnaseq_salmon_index') { Path f -> checkSalmonIndex(f) }
     check('rnaseq_kmer_filter_table_fnp') { Path f ->
       def nonUnique = nonUniqueKmerTable(f)
       checkKmerTable(f, 'k-mer filter table') + (nonUnique ? checkKmerTable(nonUnique, "its non-unique k-mer table ${nonUnique.fileName}") : [])

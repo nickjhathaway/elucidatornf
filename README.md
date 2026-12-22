@@ -18,10 +18,14 @@ need directly. `main.nf` is only a helper that lists the available workflows
 | `illumina_clustering.nf` | Illumina amplicon clustering (SeekDeep) |
 | `illumina_read_qc.nf` | Illumina amplicon read QC only, what every read pair is and where unexpected products came from |
 | `nanopore_clustering.nf` | Nanopore amplicon clustering (SeekDeep) |
+| `mipwrangler.nf` | Molecular inversion probe (MIP) analysis (MIPWrangler), writes a PMO |
 | `pathweaver_extract_regions.nf` | PathWeaver targeted region extraction + population clustering |
 | `multigene_kmer_extraction.nf` | Sort reads into gene/gene-family sets by unique k-mers, optionally PathWeaver-assemble chosen sets (cached by input md5) |
-| `wgs_preprocess_pf.nf` | WGS read preprocessing / host filtering (*P. falciparum*) |
-| `wgs_host_depletion_pf.nf` | Host read removal only, for submitting otherwise-raw reads |
+| `wgs_preprocess_one_species.nf` | WGS read preprocessing / host filtering, mapped to the one species `--species` names |
+| `wgs_preprocess_plasmodium.nf` | The same, but each sample is screened and each species it holds is mapped to its own reference, co-infections included |
+| `wgs_host_depletion.nf` | Host read removal only, for submitting otherwise-raw reads (any species) |
+| `plasmodium_species_screen.nf` | Which *Plasmodium* species a sample holds, from fastqs, without mapping anything |
+| `wgs_bam_species_screen.nf` | The same screen over bams you already have (`--bam_screen_input`) |
 | `rnaseq_process_pf.nf` | RNA-seq processing + deconvolution (*P. falciparum*) |
 | `index_genomes.nf` | Build indexes for a directory of genomes |
 | `download_plasmodium_genomes.nf` | Download and index the [plasmodium_genomes](https://github.com/nickjhathaway/plasmodium_genomes) references |
@@ -71,7 +75,9 @@ The amplicon workflows (`illumina`, `nanopore`) and `pathweaver` share an option
 `--genome_ref_dir <dir> --species <species>` gives the amplicon workflows (`illumina`, `illumina_read_qc`, `nanopore`)
 and `pathweaver` everything they need from the genomes, instead of a flag for each piece. The directory is laid out like
 [`assets/plasmodium_genome_refs`](assets/plasmodium_genome_refs/README.md): its `genomes.tsv` lists the genomes of each species,
-which one is its primary genome, and its drug resistance table. Run its `setup_genome_refs.sh` once to build the indexes.
+which one is its primary genome, and its drug resistance table. Run its `setup_genome_refs.sh` once to build the indexes,
+or [`assets/reference_setup`](assets/reference_setup/README.md) to plan and build the missing indexes of every reference
+package in one go, which is what a download of the published, index-free packages needs.
 
 `--species` is `pf`, `pv`, `pm`, `poc`, `pow` or `pk`, or several for a multi-species amplicon panel with the main one first
 (`--species pf,pv`). Only the genomes of those species are used. Any of these flags still overrides what the directory gives:
@@ -88,7 +94,7 @@ which one is its primary genome, and its drug resistance table. Run its `setup_g
 | `--mke_kmer_set_dir` (`multigene_kmer_extraction`) | `kmer_sets/multigene` (*P. falciparum*), `--species` isn't needed |
 
 What was picked, and which flag it came from, is written to the log at the start of the run. Without `--genome_ref_dir`,
-`info/drug_resistant_aaPositions.tsv` next to the genome directory is still used when there is one.
+`info/pf_drug_resistant_aaPositions.tsv` next to the genome directory is still used when there is one.
 
 ```bash
 nextflow run elucidatornf/nanopore_clustering.nf \
@@ -107,7 +113,7 @@ The amplicon workflows (`illumina`, `nanopore`) and `pathweaver` can fetch their
 genomes from [plasmodium_genomes](https://github.com/nickjhathaway/plasmodium_genomes) with
 `--download_plasmodium_genomes`: the repo is downloaded, gunzipped and indexed
 (`elucidator bioIndexGenomes`), and `--genome_dir` / `--gff_dir` point at its `genomes/` and
-`info/gff/` (its `info/drug_resistant_aaPositions.tsv` is picked up for variant calling). For
+`info/gff/` (its `info/pf_drug_resistant_aaPositions.tsv` is picked up for variant calling). For
 `pathweaver`, `--genome_fnp` is then just the name of the genome to use (e.g. `--genome_fnp PvP01`),
 default `Pf3D7`.
 
@@ -587,11 +593,24 @@ nextflow run elucidatornf/multigene_kmer_extraction.nf \
       -profile <docker/singularity/apptainer/.../institute>
 ```
 
-### WGS preprocessing — `wgs_preprocess_pf.nf`
+### WGS preprocessing, one named species — `wgs_preprocess_one_species.nf`
 
-**Required:** `--input_fastq_dir`, `--outdir`, `--wgs_host1_filter_genome_fasta_fnp`,
-`--wgs_host1_filter_contigs_fnp`, `--wgs_host2_filter_genome_fasta_fnp`,
-`--wgs_host2_filter_contigs_fnp`, `--wgs_final_genome_fasta_fnp`.
+Trimming, the two host filter passes, then mapping to a single reference. The filter genomes of the
+resource package hold all six *Plasmodium* species, so nothing before the final mapping is species
+specific and `--species` only picks the reference the reads end up on. For samples whose species is
+unknown, or that may hold more than one, use
+[`wgs_preprocess_plasmodium.nf`](#species-aware-wgs-preprocessing--wgs_preprocess_plasmodiumnf)
+instead. (Named `wgs_preprocess_pf.nf` until December 2026.)
+
+**Required:** `--input_fastq_dir`, `--outdir`, and the reference files, either as one
+`--plasmodium_resource_dir` ([setup, contents, sources and
+citations](assets/plasmodium_wgs_resources/README.md)) or as
+`--wgs_host1_filter_genome_fasta_fnp`, `--wgs_host1_filter_contigs_fnp`,
+`--wgs_host2_filter_genome_fasta_fnp`, `--wgs_host2_filter_contigs_fnp` and
+`--wgs_final_genome_fasta_fnp`, each of which wins over the directory. The directory covers six
+species and nothing in it says which one a run is about, so with the directory `--species` has to
+name the reference the reads are mapped to; it has no default. A species the directory does not
+cover is an error listing the ones it does.
 
 **Key options** (see [`conf/params/wgs.config`](conf/params/wgs.config) /
 [`conf/params/wgs_common.config`](conf/params/wgs_common.config)):
@@ -600,20 +619,17 @@ nextflow run elucidatornf/multigene_kmer_extraction.nf \
 `--wgs_host_filter_filter_with_unmapped_mate`.
 
 ```bash
-nextflow run elucidatornf/wgs_preprocess_pf.nf \
+nextflow run elucidatornf/wgs_preprocess_one_species.nf \
       --input_fastq_dir fastq/ \
-      --wgs_host1_filter_genome_fasta_fnp human.fasta \
-      --wgs_host1_filter_contigs_fnp human_contigs.txt \
-      --wgs_host2_filter_genome_fasta_fnp anopheles.fasta \
-      --wgs_host2_filter_contigs_fnp anopheles_contigs.txt \
-      --wgs_final_genome_fasta_fnp Pf3D7.fasta \
+      --plasmodium_resource_dir /path/to/plasmodium_wgs_resources_v1 \
+      --species pf \
       --outdir wgs_preprocessed \
       -profile <docker/singularity/apptainer/.../institute>
 ```
 
 ### Species-aware WGS preprocessing — `wgs_preprocess_plasmodium.nf`
 
-Like `wgs_preprocess_pf.nf`, for any of *P. falciparum*, *P. vivax*, *P. malariae*, *P. ovale curtisi*,
+Like `wgs_preprocess_one_species.nf`, for any of *P. falciparum*, *P. vivax*, *P. malariae*, *P. ovale curtisi*,
 *P. ovale wallikeri* and *P. knowlesi*, including co-infections: each sample is screened for the species in it, and each
 species' reads are mapped to that species' reference under `<outdir>/<species>/`.
 
@@ -625,6 +641,13 @@ The individual reference flags in [`conf/params/wgs_plasmodium.config`](conf/par
 [`conf/params/species_screen.config`](conf/params/species_screen.config) and
 [`conf/params/wgs.config`](conf/params/wgs.config) override the directory. A genome and its contig list have to be given together.
 
+`--wgs_host2_filter false` runs the host1 pass alone, halving the absolute host filtering. A second host genome
+earns its keep when the sample really carries two hosts — a mosquito midgut alongside human, or *P. vivax* from a
+monkey-passaged lab strain — or when one assembly's alternate haplotypes are not enough. For human-only samples the
+residual-host pass below covers what a second human genome would; see
+[`docs/design/plasmodium_species_screen.md`](docs/design/plasmodium_species_screen.md) (C4). Only this entry honours
+the switch; the other WGS entries always run both passes.
+
 Outputs, under `--outdir`:
 
 | Path | Contents |
@@ -632,13 +655,24 @@ Outputs, under `--outdir`:
 | `<species>/<sample>.sorted.bam{,.bai}` | that species' reads mapped to its own reference |
 | `species_screen/counts/<sample>.species_screen.tab.txt` | per species: reads assigned and k-mer breadth, from the screen of the cleaned reads |
 | `fastp_and_filter_info/<sample>.fastp.json.gz` | fastp QC |
-| `fastp_and_filter_info/<sample>_totalReadCounts.tsv.gz` | reads kept and filtered by every pass, host and contaminant; the `filter` column names the pass |
+| `fastp_and_filter_info/<sample>_totalReadCounts.tsv.gz` | reads kept and filtered by every pass -- host, contaminant and residual host; the `filter` column names the pass |
 | `fastp_and_filter_info/<sample>_filteredByChrom.tsv.gz` | which contigs the filtered reads went to, same `filter` column |
-| `fastp_and_filter_info/<species>/<sample>_final_summary.tsv.gz` | one row per sample and species: fastp, host and contaminant losses, and the final BAM's mapped percentages |
+| `fastp_and_filter_info/<species>/<sample>_final_summary.tsv.gz` | one row per sample and species: fastp, host, contaminant and residual-host losses, and the final BAM's mapped percentages |
+| `host_residual_filter/<sample>_hostfilt_speciesAssignment.tsv` | pairs called parasite vs host by the residual-host pass |
 
-The contaminant columns of `_final_summary.tsv.gz` are `NA` when no contaminant filter ran, and the final-BAM
-percentages are then over the host-kept reads instead of the contaminant-cleaned ones. Counts in these files are
+The contaminant columns of `_final_summary.tsv.gz` are `NA` when no contaminant filter ran, and its
+`residual_host_*` columns are `NA` with `--wgs_host_residual_filter false`. The final-BAM percentages are over the
+last pass that ran, so residual-host-kept, else contaminant-kept, else host-kept. Counts in these files are
 reads, not pairs, despite the `*Pairs` condition names.
+
+The residual-host pass runs on every sample, co-infected or not: the host passes map to a *cross-masked* host
+genome, so host reads from the regions that cross-map to Plasmodium cannot be removed there and end up on the
+parasite reference's AT-repeat tracts. This pass scores parasite against the *unmasked* host in one alignment and
+drops only the pairs that score better as host — 22 human pairs per million leak through it while held-out Pf keeps
+99.997%. The host is human for clinical samples but needn't be. Its genome is not shipped: both halves already are,
+so `assets/plasmodium_wgs_resources/make_host_residual_genome.sh` joins the package's `separation_genome/` with an
+unmasked host genome (for human, the genome reference package's `host/T2T-CHM13v2.0.fasta`) after download. See
+[`docs/design/plasmodium_species_screen.md`](docs/design/plasmodium_species_screen.md) (C4).
 
 ```bash
 nextflow run elucidatornf/wgs_preprocess_plasmodium.nf \
@@ -648,17 +682,21 @@ nextflow run elucidatornf/wgs_preprocess_plasmodium.nf \
       -profile <docker/singularity/apptainer/.../institute>
 ```
 
-### Host read removal only — `wgs_host_depletion_pf.nf`
+### Host read removal only — `wgs_host_depletion.nf`
 
-The host-filter core of `wgs_preprocess_pf.nf` with **no fastp trimming and no final
-mapping**, for submitting data that should be raw apart from having host reads stripped.
+The host-filter core of `wgs_preprocess_one_species.nf` with **no fastp trimming and no final
+mapping** (named `wgs_host_depletion_pf.nf` until December 2026; it reads no parasite reference, so
+it never needed a species), for submitting data that should be raw apart from having host reads stripped.
 Reads that survive come back off the bams in their original orientation, so they are
 byte identical (name, sequence, quality) to the input reads. Any read whose mate was
 filtered off is discarded so the output stays strictly paired end.
 
-**Required:** `--input_fastq_dir`, `--outdir`, `--wgs_host1_filter_genome_fasta_fnp`,
-`--wgs_host1_filter_contigs_fnp`, `--wgs_host2_filter_genome_fasta_fnp`,
-`--wgs_host2_filter_contigs_fnp`.
+**Required:** `--input_fastq_dir`, `--outdir`, and the two host filter genomes, either as one
+`--plasmodium_resource_dir` ([setup, contents, sources and
+citations](assets/plasmodium_wgs_resources/README.md)) or as
+`--wgs_host1_filter_genome_fasta_fnp`, `--wgs_host1_filter_contigs_fnp`,
+`--wgs_host2_filter_genome_fasta_fnp` and `--wgs_host2_filter_contigs_fnp`, each of which wins over
+the directory. Nothing is mapped to a parasite reference here, so no final genome is needed.
 
 **Key options:** shares `--wgs_samples_keep_file`, `--wgs_rename_tsv`,
 `--wgs_skip_existing` and the host-filter options in
@@ -677,12 +715,9 @@ Outputs, under `--outdir`:
 | `discarded_singletons/<sample>_unpaired.fastq.gz` | only with `--wgs_depletion_save_unpaired` |
 
 ```bash
-nextflow run elucidatornf/wgs_host_depletion_pf.nf \
+nextflow run elucidatornf/wgs_host_depletion.nf \
       --input_fastq_dir fastq/ \
-      --wgs_host1_filter_genome_fasta_fnp human.fasta \
-      --wgs_host1_filter_contigs_fnp human_contigs.txt \
-      --wgs_host2_filter_genome_fasta_fnp anopheles.fasta \
-      --wgs_host2_filter_contigs_fnp anopheles_contigs.txt \
+      --plasmodium_resource_dir /path/to/plasmodium_wgs_resources_v1 \
       --wgs_rename_tsv rename_key.tsv \
       --outdir wgs_host_depleted \
       -profile <docker/singularity/apptainer/.../institute>

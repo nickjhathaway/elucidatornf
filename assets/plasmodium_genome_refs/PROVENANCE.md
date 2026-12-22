@@ -25,11 +25,35 @@ and their annotations are the NCBI RefSeq releases. Two changes were made here:
   coordinates and lengths are unchanged, so the annotations still apply. The stretches overlap three PvP01 genes
   (`PVP01_1400100`, `PVP01_0008990`, `PVP01_0009150`).
 
+### Host-contaminated contigs removed
+
+Scanned 2026-12-22 with `host_contamination.py` against five host assemblies: both genomes in `host/`, *Macaca mulatta*
+GCF_049350105.2 (the host *P. knowlesi* H is passaged in), and the two New World monkeys the *P. vivax* lab lines are
+passaged in, *Saimiri boliviensis* GCF_048565385.1 and *Aotus nancymaae* GCF_030222135.1. *Plasmodium* and its vertebrate
+hosts last shared an ancestor well over a billion years ago, so a long, highly identical match to a host genome is
+sequence carried over from the blood or the passage animal, not homology.
+
+Contigs at least 30% covered by host alignments at 80% identity or better were dropped, with their annotation records.
+Shorter host inserts inside otherwise genuine contigs -- 200 bp or more at 95% identity or better -- were replaced with N
+instead, which keeps every coordinate, so the annotations still apply.
+
+| genome | contigs | dropped | masked | annotation records removed |
+|---|---|---|---|---|
+| PkH | 164 -> 152 | 12 | — | 0 |
+| Poc221 | 1,177 -> 1,139 | 38 | 2 intervals, 470 bp | 58 |
+| Pow222 | 787 -> 764 | 23 | — | 31 |
+| PvP01 | 242 -> 239 | 3 | 11 intervals, 2,452 bp | 0 |
+
+Ten of PkH's twelve match *M. mulatta* at 93.4-99.9%. The 89 annotation records are the per-contig `contig` records plus
+seven gene models, every one a "hypothetical protein". Re-scanning the cleaned genomes flags nothing. Rerun the scan with
+`host_contamination.py scan --query genomes/*.fasta --host host/*.fasta <passage animals> --out-dir DIR`; the full
+screen, including the host assemblies and thresholds that were tried, is written up separately.
+
 ## Drug resistance positions
 
-`info/drug_resistant_aaPositions.tsv` is a hand-kept list of *P. falciparum* amino acid positions associated with
+`info/pf_drug_resistant_aaPositions.tsv` is a hand-kept list of *P. falciparum* amino acid positions associated with
 resistance, as Pf3D7 transcript and codon. It is not derived from anything in this package; the papers behind individual
-positions are not recorded here. Its locations in `info/drug_resistant_aaPositions.bed` and `..._locs.tsv` come from the
+positions are not recorded here. Its locations in `info/pf_drug_resistant_aaPositions.bed` and `..._locs.tsv` come from the
 annotation, one position at a time:
 
 ```bash

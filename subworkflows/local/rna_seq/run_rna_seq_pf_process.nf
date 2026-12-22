@@ -13,10 +13,18 @@ include { BAM_FILTER_BY_CHROMS as HOST1_MINIMAP2_BAM_FILTER_BY_CHROMS } from '..
 include { BAM_FILTER_BY_CHROMS as HOST1_BWA_BAM_FILTER_BY_CHROMS} from '../../../modules/local/bam_filter_by_chroms'
 include { BAM_FILTER_BY_CHROMS as HOST2_MINIMAP2_BAM_FILTER_BY_CHROMS} from '../../../modules/local/bam_filter_by_chroms'
 include { BAM_FILTER_BY_CHROMS as HOST2_BWA_BAM_FILTER_BY_CHROMS} from '../../../modules/local/bam_filter_by_chroms'
+include { MAP_MINIMAP2 as CONTAM_FILT_MAP_MINIMAP2 } from '../../../modules/local/map_minimap2'
+include { MAP_BWA as CONTAM_FILT_MAP_BWA } from '../../../modules/local/map_bwa'
+include { BAM_FILTER_BY_CHROMS as CONTAM_MINIMAP2_BAM_FILTER_BY_CHROMS } from '../../../modules/local/bam_filter_by_chroms'
+include { BAM_FILTER_BY_CHROMS as CONTAM_BWA_BAM_FILTER_BY_CHROMS } from '../../../modules/local/bam_filter_by_chroms'
+include { COMBINE_KEPT_FASTQ_PAIRS as COMBINE_CONTAM_KEPT_FASTQS } from '../../../modules/local/combine_kept_filtered_fastqs'
+include { COMBINE_FILTER_COUNT_TABLES as COMBINE_CONTAM_COUNT_TABLES } from '../../../modules/local/combine_kept_filtered_fastqs'
 
 include { COMBINE_KEPT_FILTERED_FASTQS } from '../../../modules/local/combine_kept_filtered_fastqs'
 include { COMBINE_KEPT_FILTERED_COUNTS } from '../../../modules/local/combine_kept_filtered_fastqs'
 
+include { RNASEQ_SALMON_INDEX_CHECK } from '../../../modules/local/rnaseq_salmon_index'
+include { RNASEQ_SALMON_INDEX_BUILD } from '../../../modules/local/rnaseq_salmon_index'
 include { SALMON_QUANT as FINAL_SALMON_QUANT } from '../../../modules/local/salmon_quant'
 include { SALMON_QUANT as INITIAL_SALMON_QUANT } from '../../../modules/local/salmon_quant'
 include { SALMON_QUANT_COMBINE as FINAL_SALMON_QUANT_COMBINE} from '../../../modules/local/salmon_quant_combine'
@@ -91,10 +99,12 @@ workflow RUN_RNASEQ_PROCESS_PF{
     rnaseq_host2_filter_genome_fasta_fnp
     rnaseq_host2_filter_contigs_fnp
     salmon_index
+    salmon_build          // gentrome and decoys a salmon index can be rebuilt from, from RnaseqRefFiles.resolveSalmonBuild
     single_cell_seurat_r_object_fnp
     kmer_filter_table_fnp // k-mer sets whose reads are removed before sorting (e.g. mycoplasma, Pf rRNA)
     kmer_sort_table_fnp   // k-mer sets to sort the remaining reads into (e.g. vars, rifins, stevors)
     joint_quant           // joint quant inputs, from RnaseqRefFiles.resolveJointQuant
+    contam                // contaminant filter inputs, from RnaseqRefFiles.resolveContam
     main:
 
     /********************************
@@ -179,11 +189,58 @@ workflow RUN_RNASEQ_PROCESS_PF{
     fastp_ch = FASTP_TRIM(READS_CH)
     trimmed_ch = fastp_ch.trimmed
 
+    /********************************
+    * The salmon index
+    *
+    * salmon refuses an index built by another version of itself, 2.8.0 against 2.11.0 included, so the index a
+    * reference package ships pins the pipeline to one salmon. Only the salmon in the container knows whether it
+    * can read the index we were given, so it is asked here; when it cannot, and the package ships the gentrome
+    * and decoy list, a new index is built and published as salmon_index_<version> beside the old one. That is
+    * about 11 minutes once, rather than a run that dies at the first quant.
+    ********************************/
+    def salmon_rebuild_dir = params.rnaseq_salmon_index_rebuild_dir ?: "${salmon_index.parent}"
+    if (!salmon_build.enabled) {
+        salmon_index_ch = channel.value(salmon_index)
+    }
+    else {
+        if (!salmon_index.exists()) {
+            log.info "salmon index: none at ${salmon_index}, building one from ${salmon_build.files.rnaseq_salmon_gentrome_fnp}"
+            salmon_index_ch = RNASEQ_SALMON_INDEX_BUILD(channel.value(
+                tuple(salmon_build.files.rnaseq_salmon_gentrome_fnp,
+                      salmon_build.files.rnaseq_salmon_decoys_fnp,
+                      salmon_rebuild_dir)))
+        }
+        else {
+            salmon_verdict_ch = RNASEQ_SALMON_INDEX_CHECK(salmon_index)
+                .map { verdict -> verdict.text.trim().tokenize('\t') }
+            salmon_verdict_ch.subscribe { verdict ->
+                log.info verdict[0] == 'ok'
+                    ? "salmon index: using ${salmon_index} (${verdict[2]})"
+                    : "salmon index: rebuilding, ${verdict[2]}. The new index is published as " +
+                      "salmon_index_${verdict[1]} in ${salmon_rebuild_dir}; point salmon_index at it, or rerun " +
+                      "assets/reference_setup/build_reference_indexes.py, so later runs skip this"
+            }
+            salmon_checked_ch = salmon_verdict_ch.branch { verdict ->
+                usable: verdict[0] == 'ok'
+                rebuild: true
+            }
+            salmon_rebuild_in = salmon_checked_ch.rebuild.map { _verdict ->
+                tuple(salmon_build.files.rnaseq_salmon_gentrome_fnp,
+                      salmon_build.files.rnaseq_salmon_decoys_fnp,
+                      salmon_rebuild_dir)
+            }
+            salmon_index_ch = salmon_checked_ch.usable
+                .map { _verdict -> salmon_index }
+                .mix(RNASEQ_SALMON_INDEX_BUILD(salmon_rebuild_in))
+                .first()
+        }
+    }
+
     // initial quant sf
     def initial_quants_dir = "${output_dir}/initial_quants"
     file(initial_quants_dir).mkdirs()
-    initial_salmon_in = trimmed_ch.map { sid, r1_trim, r2_trim, _json ->
-        tuple(sid, salmon_index, r1_trim, r2_trim, initial_quants_dir)
+    initial_salmon_in = trimmed_ch.combine(salmon_index_ch).map { sid, r1_trim, r2_trim, _json, index ->
+        tuple(sid, index, r1_trim, r2_trim, initial_quants_dir)
     }
     //combine initial quants
     INITIAL_SALMON_QUANT(initial_salmon_in)
@@ -286,6 +343,47 @@ workflow RUN_RNASEQ_PROCESS_PF{
     combined_kept = COMBINE_KEPT_FILTERED_FASTQS(combine_in)
     // emits: tuple(sid, sid_kept_R1.fastq.gz, sid_kept_R2.fastq.gz)
 
+    /********************************
+    * reagent contaminants and mycoplasma, the same pass the WGS workflow runs: the host-depleted reads mapped to
+    * parasites + contaminants, pairs on the contaminant contigs removed, unmapped pairs kept. minimap2 first, then
+    * bwa on what minimap2 left unmapped, which catches the divergent strains minimap2's seeds miss. Reads spanning
+    * an intron simply stay unmapped here, and unmapped pairs are kept, so nothing parasite is lost to the genome
+    * being unspliced. Off when --rnaseq_contam_filter is false, and then the host-kept reads pass straight through.
+    ********************************/
+    if (contam.enabled) {
+        def contam_fasta = contam.files.rnaseq_contam_filter_genome_fasta_fnp
+        def contam_contigs = contam.files.rnaseq_contam_filter_contigs_fnp
+        def contam_mmi_path = file(contam_fasta.toString().replaceFirst(/\.(fa|fasta|fna)(\.gz)?$/, '.mmi'))
+
+        contam_minimap2_out = CONTAM_FILT_MAP_MINIMAP2(combined_kept.map { sid, r1, r2 ->
+            tuple(sid, contam_mmi_path, r1, r2)
+        })
+        contam_minimap2_filter_out = CONTAM_MINIMAP2_BAM_FILTER_BY_CHROMS(contam_minimap2_out.map { sid, bam_fnp ->
+            tuple(sid, "contam_minimap2_filt", bam_fnp, contam_contigs, true)
+        })
+        contam_bwa_out = CONTAM_FILT_MAP_BWA(contam_minimap2_filter_out.map { sid, _kept_r1, _kept_r2, unmapped_r1, unmapped_r2, _chrom_tab, _total_tab ->
+            tuple(sid, contam_fasta, files("${contam_fasta}.*"), unmapped_r1, unmapped_r2)
+        })
+        contam_bwa_filter_out = CONTAM_BWA_BAM_FILTER_BY_CHROMS(contam_bwa_out.map { sid, bam_fnp, _flagstat ->
+            tuple(sid, "contam_bwa_filt", bam_fnp, contam_contigs, false)
+        })
+
+        contam_filter_out = contam_minimap2_filter_out.join(contam_bwa_filter_out)
+
+        clean_kept = COMBINE_CONTAM_KEPT_FASTQS(contam_filter_out
+            .map { sid, mm_r1, mm_r2, _mm_un_r1, _mm_un_r2, _mm_chrom, _mm_total, bwa_r1, bwa_r2, _bwa_un_r1, _bwa_un_r2, _bwa_chrom, _bwa_total ->
+                tuple(sid, [mm_r1, bwa_r1], [mm_r2, bwa_r2], 'contam_kept')
+            })
+
+        // published beside the other filter info; what this pass caught is the point of running it
+        COMBINE_CONTAM_COUNT_TABLES(contam_filter_out
+            .map { sid, _mm_r1, _mm_r2, _mm_un_r1, _mm_un_r2, mm_chrom, mm_total, _bwa_r1, _bwa_r2, _bwa_un_r1, _bwa_un_r2, bwa_chrom, bwa_total ->
+                tuple(sid, fastp_trim_info_dir, [mm_chrom, mm_total, bwa_chrom, bwa_total])
+            })
+    } else {
+        clean_kept = combined_kept
+    }
+
     //combine the filtered counts
     filt_counts_host1_minimap2 = host1_minimap2_filter_out.map { sid, _kept_r1, _kept_r2, _unm1, _unm2, chrom, total ->
         tuple(sid, chrom, total)
@@ -335,10 +433,10 @@ workflow RUN_RNASEQ_PROCESS_PF{
     // quant filtered results
     def filtered_quants_dir = "${output_dir}/filtered_quants"
     file(filtered_quants_dir).mkdirs()
-    final_salmon_in = combined_kept.map { sid, kept_r1, kept_r2 ->
+    final_salmon_in = clean_kept.combine(salmon_index_ch).map { sid, kept_r1, kept_r2, index ->
         tuple(
             sid,
-            salmon_index,
+            index,
             kept_r1,
             kept_r2,
             filtered_quants_dir
@@ -370,7 +468,7 @@ workflow RUN_RNASEQ_PROCESS_PF{
     def kmer_filter_non_unique = RnaseqRefFiles.nonUniqueKmerTable(kmer_filter_table_fnp) ?: []
     def kmer_sort_non_unique = RnaseqRefFiles.nonUniqueKmerTable(kmer_sort_table_fnp) ?: []
 
-    KMER_SET_FILTER(combined_kept.map { sid, kept_r1, kept_r2 ->
+    KMER_SET_FILTER(clean_kept.map { sid, kept_r1, kept_r2 ->
         tuple(sid, kept_r1, kept_r2, kmer_filter_table_fnp, kmer_filter_non_unique, kmer_extraction_dir)
     })
     KMER_SET_SORT(KMER_SET_FILTER.out.kept.map { sid, kept_r1, kept_r2 ->
@@ -426,7 +524,9 @@ workflow RUN_RNASEQ_PROCESS_PF{
         host1_contigs          : "${rnaseq_host1_filter_contigs_fnp}",
         host2_genome           : "${rnaseq_host2_filter_genome_fasta_fnp}",
         host2_contigs          : "${rnaseq_host2_filter_contigs_fnp}",
-        salmon_index           : "${salmon_index}",
+        salmon_index           : salmon_build.enabled
+            ? "${salmon_index} (rebuilt as salmon_index_<salmon version> in ${salmon_rebuild_dir} when this salmon cannot read it)"
+            : "${salmon_index}",
         kmer_filter_table      : "${kmer_filter_table_fnp}",
         kmer_sort_table        : "${kmer_sort_table_fnp}",
         single_cell            : "${single_cell_seurat_r_object_fnp}",
@@ -503,7 +603,7 @@ workflow RUN_RNASEQ_PROCESS_PF{
             .map { key, fastas -> tuple(key.toString(), fastas.sort { f -> f.name }) }
 
         // host-removed reads, the filtered quant and the k-mer sort counts of each sample
-        joint_reads = combined_kept
+        joint_reads = clean_kept
             .join(FINAL_SALMON_QUANT.out.map { sid, quant_sf, _lib_format, _meta_info -> tuple(sid, quant_sf) }, failOnMismatch: true)
             .join(KMER_SET_SORT.out.counts.map { sid, extraction, _multihit, _inverse_pairs -> tuple(sid, extraction) }, failOnMismatch: true)
             .mix(joint_done_todo.map { sid, _n_sets, _assemblies, _todo ->

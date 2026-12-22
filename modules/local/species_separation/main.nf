@@ -38,8 +38,11 @@ process SPECIES_SEPARATE {
     """
 
     stub:
+    // every bin the real assigner writes, so a stub run exercises the rerouting of species the screen never saw
     """
-    for f in pf_R1 pf_R2 ambiguous_R1 ambiguous_R2 unmapped_R1 unmapped_R2; do echo | gzip > ${sample_id}_sep_\${f}.fastq.gz; done
+    for b in pf pv pm poc pow pk ambiguous unmapped; do
+      for r in R1 R2; do echo | gzip > ${sample_id}_sep_\${b}_\${r}.fastq.gz; done
+    done
     touch ${sample_id}_sep_speciesAssignment.tsv ${sample_id}_sep_ambiguousSets.tsv
     """
 }
@@ -52,7 +55,7 @@ process SPECIES_MAP_BWA_MARKDUP {
     label 'process_medium_low_memory'
 
     input:
-    tuple val(sample_id), val(species), path(genome_fasta_fnp), path(genome_index_files), path(r1), path(r2)
+    tuple val(sample_id), val(species), path(genome_fasta_fnp), path(genome_index_files), path(r1_files), path(r2_files)
 
     output:
     tuple val(sample_id),
@@ -66,7 +69,17 @@ process SPECIES_MAP_BWA_MARKDUP {
     // -K: a fixed batch size, so bwa's per-batch insert-size estimate (and the output) doesn't depend on the thread
     // count, and barely on read order
     def aux_cpus = Math.max(1, (task.cpus as int).intdiv(2))
+    // the primary species can arrive as several bins (see run_wgs_preprocess_plasmodium.nf): gzip members
+    // concatenate, so joining them costs a copy and no recompression
+    def r1_names = (r1_files instanceof List ? r1_files : [r1_files]).collect { f -> f.name }
+    def r2_names = (r2_files instanceof List ? r2_files : [r2_files]).collect { f -> f.name }
+    def r1 = r1_names.size() > 1 ? "${sample_id}.joined_R1.fastq.gz" : r1_names[0]
+    def r2 = r2_names.size() > 1 ? "${sample_id}.joined_R2.fastq.gz" : r2_names[0]
+    def join_reads = r1_names.size() > 1
+        ? "cat ${r1_names.join(' ')} > ${r1}\n    cat ${r2_names.join(' ')} > ${r2}\n"
+        : ''
     """
+    ${join_reads}
     bwa mem -M -K 100000000 -t ${task.cpus} \\
     -R "@RG\\tID:${sample_id}\\tLB:${sample_id}\\tPL:illumina\\tSM:${sample_id}\\tPU:${sample_id}" \\
       "${genome_fasta_fnp}" "${r1}" "${r2}" \\

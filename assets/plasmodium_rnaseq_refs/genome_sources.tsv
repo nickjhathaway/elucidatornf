@@ -1,0 +1,12 @@
+group	name	organism	strain	accession	used_in	obtained_from	changes	citation_keys
+human	gencode.v49.transcripts	Homo sapiens	GRCh38.p14	GENCODE release 49	host2_genome,salmon_build	GENCODE (ftp.ebi.ac.uk/pub/databases/gencode)	none	mudge2025_gencode,schneider2017_grch38
+human	GRCh38.p14	Homo sapiens	GRCh38.p14	GCA_000001405.29	salmon_build	GENCODE release 49 (GRCh38.p14.genome.fa.gz); the salmon decoys	none, and not shipped: the core reference package's NCBI copy stands in for it with IUPAC codes written as N	schneider2017_grch38,mudge2025_gencode
+human	T2T-CHM13v2.0	Homo sapiens	CHM13 (chrY: HG002)	GCF_009914755.1 (GCA_009914755.4)	host1_genome	the WGS resource package, which built it	low-complexity sequence and regions simulated Plasmodium reads map to replaced with N; see that package's PROVENANCE.md	nurk2022_t2t_chm13,rhie2023_t2t_y,bushnell2014_bbmap
+parasite	Pf3D7	Plasmodium falciparum	3D7	GCA_000002765.3	host1_genome,pf_genome,kmer_sets	Ensembl Protists release 62 (dna.toplevel)	none	gardner2002_pf3d7,yates2022_ensembl_genomes
+parasite	Pf3D7 cdna	Plasmodium falciparum	3D7	GCA_000002765.3	host2_genome,salmon_build	Ensembl Protists release 62 (cdna.all)	none	gardner2002_pf3d7,yates2022_ensembl_genomes
+parasite	allPf pan-genome	Plasmodium falciparum	3D7 and 14 long-read assemblies	one row per assembly in the WGS resource package's genome_sources.tsv	host1_genome	the WGS resource package, which built it	Illumina adapter sequence replaced with N; see that package's PROVENANCE.md	otto2018_pf_longread,gardner2002_pf3d7,alvarezjarreta2024_veupathdb
+mycoplasma	Mycoplasma_orale	Mycoplasma orale	NCTC10112	LR214940.1	host1_genome,kmer_sets	the WGS resource package, which built it	none	ncbi_lr214940
+mycoplasma	Mycoplasma_arginini	Mycoplasma arginini	HAZ145_1	AP014657.1	host1_genome,kmer_sets	the WGS resource package, which built it	none	hata2015_mycoplasma_arginini
+rRNA	SILVA 138.1 SSU and LSU NR99	several	-	SILVA 138.1	kmer_filter_table	arb-silva.de	none	quast2013_silva
+single cell	Malaria Cell Atlas pf-ch10x-set3	Plasmodium falciparum	NF54	malariacellatlas.org/downloads/pf-ch10x-set3.zip	single_cell_seurat.rds	Malaria Cell Atlas	NF54 cells only, SCTransform, PCA, clusters and UMAP; see PROVENANCE.md	howick2019_malaria_cell_atlas,dogga2024_pf_sexual_atlas
+HMMs	hmm_rifins, hmm_stevors, hmm_surfins, hmm_vars	Plasmodium falciparum	3D7	-	joint quant domains	the core reference package, which holds the current builds	none	rask2010_var_domains

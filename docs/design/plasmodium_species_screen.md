@@ -9,7 +9,7 @@ The only step done is the Pm/Poc/Pow/Pk pan-genome rebuild (2026-11-29).
    reads from each species (Pf, Pv, Pm, Poc, Pow, Pk) and flags co-infections.
 2. **Decide**: use the screen to pick each sample's primary species, and whether it needs the
    species-separation step.
-3. **Preprocess**: one Plasmodium preprocessing workflow (generalizing `wgs_preprocess_pf.nf`).
+3. **Preprocess**: one Plasmodium preprocessing workflow (generalizing `wgs_preprocess_one_species.nf`).
    It has genomes for all species, picks which ones to use from the screen, and splits reads by
    species when a co-infection is found.
 
@@ -347,7 +347,7 @@ for the rest; all samples' tables are also merged into `<outdir>/species_screen/
 trimmed, so the screen skips fastp, and 2M pairs of them carry far more parasite than 2M raw pairs.
 
 **Implemented 2026-12-03** (`wgs_preprocess_plasmodium.nf`, `subworkflows/local/WGS/run_wgs_preprocess_plasmodium.nf`,
-`modules/local/species_separation/main.nf`): fastp → the wgs_preprocess_pf host chain (normally on the combined T2T / GRCh38
+`modules/local/species_separation/main.nf`): fastp → the wgs_preprocess_one_species host chain (normally on the combined T2T / GRCh38
 host genomes) → screen → separation → each called species' pairs mapped to its final reference with markdup, published as
 `<outdir>/<species>/<sample>.sorted.bam` (`SPECIES_MAP_BWA_MARKDUP` carries the species; read group SM stays the sample).
 Separation tables: `<outdir>/species_separation/`; per species summaries: `<outdir>/fastp_and_filter_info/<species>/`.
@@ -377,6 +377,31 @@ A pair's score for a species is its two mates' best AS on that species' contigs 
   - They also held a little Pf sub-telomeric sequence that isn't in `allPf`.
 - Only the primary and `present` species are mapped; localized and trace species' pairs stay in the separation fastqs (not
   published). Margin set from simulation (Validation).
+- **A species the screen never saw gets its pairs rerouted to the primary** (2026-12-22). If a species is absent from
+  `present`, `localized` *and* `trace`, it cannot be in the sample, so its bin holds pairs mis-assigned away from the
+  primary rather than real reads of that species; they go to the primary instead of being dropped. A species in any of
+  the three columns is never rerouted, which is what makes this safe: keyed on `present` alone it would fire only at
+  trace level, where at 0.2% Pk it would move 1,993 genuine Pk pairs into the Pf map to recover 157 Pf pairs. The
+  primary's final map then takes several bins, concatenated (gzip members join without recompression).
+- **Telomeric repeat and the separation genome** (2026-12-22). The telomere heptamer GGGTT(T/C)A is conserved across the
+  genus — 36.1% GGGTTCA in pf against 36.8% in pk — so it carries no species signal, but the assigner will still score
+  it, and the six assemblies hold very different amounts: 9,115 ppm in pk against 3,056 (pf), 1,942 (pv) and 667-738
+  (pm, poc, pow). Tracts ≥150 bp, the length a 150 bp read needs to align end to end, run 142 in pk against 61 in pf and
+  0-3 in pm/poc/pow, which is why pk won these pairs and the low-density species never did. Worst of all is the PkH
+  archived bin (`PKNH_00_v2_archived_contig_*`, 139 contigs / 0.41 Mb) at 13.7% heptamer, which supplied the winning pk
+  alignment for 72% of mis-assigned pairs in a held-out Pf set. `assets/plasmodium_wgs_resources/clean_separation_genome.py`
+  drops those contigs and masks heptamer tracts (100 bp windows ≥80% heptamer, 0.041% of the genome), and
+  `build_resource_dir.sh` derives `separation_genome/` with it instead of copying the pan-genome.
+  - Measured on 997,482 held-out Claessens/Gambia Pf pairs: mis-assigned to pk 394 → 157 (dropping the archived bin
+    alone) → 21 (masking as well); coverage lost in the terminal 5 kb of each chromosome 6.53% → 3.02%, core 0.0042%.
+  - **Telomere healing stays detectable.** A read that is part unique sequence and part heptamer still aligns by its
+    anchor. 90 pairs tiling the healed end of `PfDd2_08` (1,365,744 bp against Pf3D7's 1,472,805, the chr-8 truncation
+    that removes hrp2; its last 343 bp are heptamer) gave pf 87 / pk 3 on the pan-genome as shipped, and pf 90 / pk 0
+    after cleaning. Nothing became unmapped under any variant. Reads that are ≥85% heptamer lose their confident call
+    and become `ambiguous`, which `most_abundant` then folds into the dominant species.
+  - In Pf+Pk mixtures the cleaning holds: pf→pk stays at 21-33 from 0% to 2% Pk, at the cost of genuine pk leaking into
+    pf rising from 48 to 74 per million at 2%. Not tested near equal Pf:Pk, where the `most_abundant` tiebreak is a
+    coin flip.
 - **Full depth** (PA0339-CW, ~15M pairs, 2026-12-03; first run with the bacteria in the host genomes): 41 min end to end.
   - `SPECIES_SEPARATE` took 17 min and 3.3 GB on 4 CPUs, and wrote ~19 GB to its work dir (the `-a` BAM plus fastqs).
   - Final Pf map 8 min and 2.5 GB, Pow 52 s.
@@ -386,7 +411,7 @@ A pair's score for a species is its two mates' best AS on that species' contigs 
   - Rerun with the separate contaminant filter and unsorted host BAMs: host1 minimap2 12.1 GB, host2 11.8 GB, host
     BAM filters 56 MB, contaminant filter 2.3 GB, separation 2.7 GB, final maps ≤ 2.3 GB. Same species results.
   - Host BAMs are no longer coordinate sorted (all four host-filter pipelines). `BamFilterByChroms` only needs mates
-    together, and the kept reads were verified identical for `wgs_preprocess_pf` and `rnaseq_process_pf`.
+    together, and the kept reads were verified identical for `wgs_preprocess_one_species` and `rnaseq_process_pf`.
   - Final mapping uses `bwa mem -K 100000000`, so it doesn't depend on the thread count or the kept reads' order.
 
 1. bwa maps the reads to the combined pan-genome (contigs named with a species prefix).
@@ -408,12 +433,139 @@ A pair's score for a species is its two mates' best AS on that species' contigs 
    check how many multicopy-gene reads end up ambiguous between species and whether that changes
    when they are given to the primary.
 
-`wgs_preprocess_pf.nf` keeps working (later a `species = pf` wrapper), so the current Pf and Pv
+`wgs_preprocess_one_species.nf` keeps working (later a `species = pf` wrapper), so the current Pf and Pv
 setups aren't affected.
+
+### C4. Residual host (`--wgs_host_residual_filter`, default on)
+
+`HOST_RESIDUAL_FILTER` runs after the contaminant filter and before the screen, on every sample, whether or not
+species separation triggers. It is the same alignment and assigner as C3 — `bwa mem -a -P -K 100000000`, then
+`BamAssignPairsBySpecies --minScoreMargin 10` — against a different genome: the cleaned separation genome plus the
+**unmasked** host, with every contig labelled only `parasite` or `host`. `--ambiguousTo parasite` folds ties the
+conservative way, and the `parasite`, `ambiguous` and `unmapped` bins are concatenated back into one pair of fastqs.
+Only pairs positively called host are dropped.
+
+The label is `host`, not `human`: the host is human for clinical samples but needn't be — WGS of a mosquito midgut
+would put a mosquito genome here and nothing else about the pass changes.
+
+**The genome is assembled, not shipped.** Both halves already ship — the parasite half as this package's
+`separation_genome/`, the unmasked human as the genome reference package's `host/T2T-CHM13v2.0.fasta` — so
+`assets/plasmodium_wgs_resources/make_host_residual_genome.sh` joins them and writes the labels after download,
+rather than the packages carrying a third copy of 3.4 GB. It reproduces the measured genome byte-identically
+(verified 2026-12-22). It must be given the *cleaned* separation genome: run against the published v1, which
+predates the cleaning, it keeps the 139 PKNH_00 archived contigs.
+
+**Why a separate pass, and why unmasked.** C1's host passes are *absolute*: a pair goes if it maps to a cross-masked
+host genome. The host regions that cross-map to Plasmodium are N in that genome, so reads from them cannot be
+removed there — and they are exactly the reads that then land on the final reference. Measured on njh 2026-12-22,
+200,000 of ST126's human-called reads: 83% of their Pf3D7 placements fall in five 1-kb windows that are pure (TA)n
+and poly-A/T (`Pf3D7_14_v3:1,675,000`, `Pf3D7_09_v3:1,135,000`, `Pf3D7_06_v3:1,219,000`, `Pf3D7_06_v3:858,000`,
+`Pf3D7_03_v3:677,000`), with only 37% properly paired; against unmasked human they are 98% properly paired on the
+acrocentric, satellite-rich chromosomes (chr15 takes 96%). Masking is what lets them through, so only an unmasked
+human reference can take them back. The two tests are complementary by construction: masking stops the absolute test
+eating Pf, and this relative test recovers what masking let through.
+
+**Why one collapsed parasite label.** It makes the question parasite-vs-human instead of which-species, so the
+species margin, telomeric repeat and the heptamer asymmetry stop mattering here — they are artifacts of making one
+alignment answer two questions. Held-out Pf retention rises from 999,147 to 999,974 per million for identical human
+removal.
+
+**Measured (njh, 2026-12-22; `~/claude_scratch/hrf/`)**
+
+| measurement | result |
+|---|---|
+| 1,000,002 real human pairs (ERR3239276/81/83), parasite + unmasked T2T | 22 pairs/M called parasite |
+| the same against parasite + unmasked GRCh38 | 31 pairs/M |
+| held-out Claessens Pf, 997,482 real pairs | 989,848 parasite + 7,608 unmapped, **26** lost to human |
+| simulated reads, all six species | pf 2, pv 0, pm 0, poc 0, pow 2, **pk 160** human pairs/M |
+| delivered Pf3D7 BAMs of the three UCSF outliers | ST126 78.8% human, 4051126240-ST326 31.6%, ST130 6.65% |
+
+T2T is chosen over GRCh38: the two are within noise (with ambiguous kept separate it is 6 vs 4), but T2T is already
+the host1 genome, so it costs no extra download.
+
+**`unmapped` is kept, unlike C3.** Mapped back to Pf3D7 with the pipeline's own `bwa mem -M`, **zero** of the 6,091
+unmapped human pairs put even one mate on Pf3D7, and M2's 7,608 unmapped Pf pairs gave 1 read. So the bin is
+genuinely "matches neither", it never reaches the final BAM, and dropping it would throw away 0.76% of real Pf for
+nothing.
+
+**Counts.** The module writes a `totalReadCounts`-shaped table with `filter = residual_host_filt`, so it row-binds
+with the host and contaminant passes and `WGS_BUILD_FINAL_SAMPLE_SUMMARY` gains `human_filtered_reads`,
+`residual_host_filtered_pct_of_input` and `residual_host_kept_reads`; its kept count becomes the final-BAM
+denominator. The per-sample `_hostfilt_speciesAssignment.tsv` is published under `<outdir>/host_residual_filter/`.
+The `filter` value is `residual_host_filt` and deliberately does **not** start with `host`: the summary selects the
+absolute host passes with `^host` (plus the legacy `host_unnamed` fallback), which would otherwise swallow it.
+
+**Open: whether host2 can then go, and what it is actually for.** With this pass in place GRCh38 (host2) earns
+little: of 1 M human pairs, 6,478 survive host1 and 6,145 survive host1+host2 — 333 more removed — but after the
+relative filter the arms leak 15 vs 14 pairs/M. It costs 7 held-out Pf pairs, 14.5 GB and a whole minimap2+bwa pass.
+Before dropping it, though, two things it uniquely covers were checked (njh, 2026-12-22):
+
+- **The mitochondrion, which host1 is missing — but C4 already covers.** The NCBI T2T-CHM13v2.0 assembly
+  (`GCF_009914755.1`) has **no mitochondrion at all**: the download is 24 records ending at chrY. The shipped
+  `host/T2T-CHM13v2.0.fasta` has 25 because GRCh38.p14's `NC_012920.1` was grafted on by hand (recorded in
+  `assets/plasmodium_genome_refs/genome_sources.tsv`, and byte-identical to GRCh38's copy). host1's filter genome
+  was built from the unaugmented assembly, so that addition never reached it — its removal list is 26 entries, no
+  chrM — while GRCh38's host2 genome has chrM and lists it.
+
+  **But C4's genome is assembled from the shipped 25-record T2T, so the relative pass does remove mito reads, and
+  they are the largest single thing it catches:** of the host-called pairs in the M3 arm where host1 ran alone,
+  `NC_012920.1` took 106 primary alignments — more than any nuclear chromosome. So host2's mitochondrial advantage
+  is already neutralised, and adding a cross-masked chrM to host1 (16.5 kb) is now an optimisation — catching those
+  reads absolutely and earlier — rather than the hole it first looked like. Masking it would matter: Plasmodium has
+  its own mitochondrion and the conserved *cox1*/*cob* stretches are exactly what the cross-mask exists for.
+- **Alternate haplotypes and patch scaffolds, which T2T has none of.** Of the 333 pairs/M only host2 removes, 83%
+  land on primary GRCh38 chromosomes — the same core sequence T2T has, so no unique capability — while 10% (33
+  pairs/M, 23 distinct contigs) land on non-primary scaffolds and 7% on chrM — and the chrM share is already
+  covered by C4, per the bullet above. The non-primary hits are led by
+  `NT_167249.2` = **HSCHR6_MHC_SSTO_CTG1**, a 4.9 Mb MHC/HLA alternate haplotype, plus chr8/chr15/chr1 FIX and
+  NOVEL patches. GRCh38.p14 carries 680 such contigs, 210 Mb in all; T2T is 25 contigs, 3,117 Mb, one haplotype,
+  no alts. **33 pairs/M is a floor, not an estimate:** the benchmark is three individuals, which cannot sample HLA
+  diversity, and this is per-individual sequence by construction.
+
+**Screened 2026-12-22: the hybrid is not worth building, and host2 can go.** The 680 non-primary GRCh38.p14
+scaffolds were aligned to T2T (`minimap2 -cx asm20 -N 100 -p 0.1`) and their real sequence (210.1 Mb span, 11.0 Mb
+of it N, so 199.2 Mb real) checked for anything T2T has no homolog for:
+
+| identity floor | sequence with no T2T homolog | share of real |
+|---|---|---|
+| >= 90% | 0.8 Mb | 0.4% |
+| >= 95% | 1.0 Mb | 0.5% |
+| >= 99% | 6.8 Mb | 3.4% |
+
+At >= 95% only 138 of 680 scaffolds carry *any* unique sequence and just 2 carry more than 100 kb; by class,
+alt loci hold 0.8 Mb of their 100.5 Mb and the 164 FIX patches hold essentially none of their 65.6 Mb. So GRCh38's
+non-primary content is ~99.5% sequence-redundant with T2T, and a "non-redundant hybrid" would be +0.03% of T2T, not
+the ~7% a whole second genome costs.
+
+That left the question of why host2 then caught 33 pairs/M on these scaffolds. **It is not masking:** the T2T
+intervals homologous to the MHC haplotypes are 0.9% N in host1, *less* masked than the 3.1% genome-wide baseline.
+It is read-level divergence — a 95%-identity haplotype is ~7 mismatches per 150 bp read, which `minimap2 -cx asm20`
+aligns happily and `bwa mem` on a short read often will not. Simulating 2 M 150 bp PE pairs across all 680
+scaffolds and running the real host1 pass settles the size of that:
+
+- host1 removes **99.821%** of alt-derived pairs; 3,567 survive.
+- Of the survivors, **667 land on a parasite contig** (335 per million alt-derived reads); the other 2,900 map
+  nowhere, and per the bin check above those never reach a final BAM.
+- Feeding those 667 through C4's relative test removes **658 of 669 (98.4%)**, leaving 11.
+
+So host1 and C4 together already handle alt-haplotype reads to within ~5 pairs per million *alt-derived* reads, and
+recovering even those would need the whole 210 Mb rather than the non-redundant 1 Mb, since what leaks is
+divergent-but-homologous sequence, not novel sequence. **Conclusion: drop host2 rather than replace it.** Keeping
+GRCh38 costs 7 held-out Pf pairs, 14.5 GB and a full minimap2+bwa pass to buy ~1 pair per million once C4 is on.
+Adding a cross-masked chrM to host1 (16.5 kb) when it is next rebuilt is the one piece worth carrying over.
+
+Masking itself stays necessary either way: it is what stops the *absolute* passes eating Pf, so the cross-mask BEDs
+and the masked genomes are not made redundant by C4.
+
+**A read-level low-complexity filter is not an alternative.** fastp's complexity metric counts bases that differ
+from the next base, so (TA)n scores 100%: of 200,000 of ST126's human-called reads, mean complexity is 93.2% and
+exactly **one** would fail `--complexity_threshold 30`. It removes ~none of this population while costing real Pf
+coverage (0.71% of 25 bp bins lose ≥20%, measured over 57 simulated Pf sets), and some analyses need the
+low-complexity regions. See `wgs_processing_developmental.qmd`.
 
 ## Stage D: screening BAMs from the Pf-only pipelines (`wgs_bam_species_screen.nf`)
 
-Added 2026-12-04. Many samples went through `wgs_preprocess_pf.nf` / `wgs_host_depletion_pf.nf`, whose final BAMs are
+Added 2026-12-04. Many samples went through `wgs_preprocess_one_species.nf` / `wgs_host_depletion.nf`, whose final BAMs are
 `bwa mem -M` against Pf3D7 (all host-depleted pairs, unmapped ones included, coordinate sorted and indexed). This entry
 finds the ones that need `wgs_preprocess_plasmodium.nf`, without re-running the host filter.
 - Files: `wgs_bam_species_screen.nf` and `modules/local/bam_species_screen/main.nf`. It reuses `SPECIES_SCREEN_COUNT`.
@@ -836,6 +988,6 @@ Plasmodium-assigned pairs.
 5. ~~The species-uniqueness pair assigner~~ (elucidator `bamExp BamAssignPairsBySpecies`, 2026-12-03, margin evaluated, see
    Validation), ~~species table and separation genome~~ (Stage B), ~~`wgs_preprocess_plasmodium.nf`~~ (2026-12-03, see C2/C3).
    Still to do: simulated-mixture check of the whole pipeline (abundance after separation vs truth); a `species = pf`
-   wrapper for `wgs_preprocess_pf.nf`.
+   wrapper for `wgs_preprocess_one_species.nf`.
 6. ~~Screen BAMs from the Pf-only pipelines for samples needing reprocessing~~ (`wgs_bam_species_screen.nf`, 2026-12-04,
    see Stage D).

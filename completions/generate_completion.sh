@@ -95,8 +95,8 @@ _elucidatornf_complete() {
             illumina_read_qc.nf)           wf=illumina ;;
             nanopore_clustering.nf)        wf=nanopore ;;
             pathweaver_extract_regions.nf) wf=pathweaver ;;
-            wgs_preprocess_pf.nf)          wf=wgs ;;
-            wgs_host_depletion_pf.nf)      wf=wgs_depletion ;;
+            wgs_preprocess_one_species.nf) wf=wgs ;;
+            wgs_host_depletion.nf)         wf=wgs_depletion ;;
             rnaseq_process_pf.nf)          wf=rnaseq ;;
             index_genomes.nf)              wf=index ;;
             download_plasmodium_genomes.nf) wf=download_genomes ;;

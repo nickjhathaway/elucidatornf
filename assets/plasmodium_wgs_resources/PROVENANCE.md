@@ -47,7 +47,7 @@ identity 0.963 against 0.910 to PowCR01), PowCR01 for 88% of the Pow222 blocks (
 
 PvP01 and Pow222 carry Illumina adapter constructs (P5/P7 with a library index), which reach the pan-genomes built from
 them. Those were found with `bbduk.sh k=21 hdist=1 kmask=N` against BBMap's `adapters.fa` plus PhiX and replaced with N:
-42 regions, 2,249 bp, in the allPv and allPow parts. The regions are in `host_genomes/masks/adapter_mask_regions.bed`.
+42 regions, 2,249 bp, in the allPv and allPow parts. The regions are in `host_filter_genomes/masks/adapter_mask_regions.bed`.
 No human, mycoplasma, Pf, Pm, Poc or Pk sequence was masked.
 
 ## 2. Human genomes in the host filters
@@ -68,10 +68,10 @@ mosdepth --by 1000 <per-assembly depth>
 The two host genomes in this package use the **max** rule: a bin is masked when any single assembly reaches 10x there.
 The per-species genomes elsewhere sum depth across a species' assemblies instead, which is a lower bar the more
 assemblies a species has — it made the Pf mask 28.9 Mb against 2.3 Mb under the max rule. Masked in the end: T2T 2,424
-regions (2,684,400 bp), GRCh38 2,536 regions (2,813,074 bp), in `host_genomes/masks/`.
+regions (2,684,400 bp), GRCh38 2,536 regions (2,813,074 bp), in `host_filter_genomes/masks/`.
 
 A host-filter genome is the six pan-genomes, then the twice-masked human, then *Mycoplasma orale* and *M. arginini*,
-in that order, with `_contig_labels.tsv` giving each contig's species. `<ref>_human_myco_chroms.txt` lists the contigs
+in that order, with `_contig_labels.tsv` giving each contig's species. `<ref>_host_chroms.txt` lists the contigs
 the workflow removes reads from.
 
 **Why one genome for all six species:** per-species host genomes discard 5-17% of any species not in them as human, and
@@ -83,6 +83,23 @@ The minimap2 indexes are built with `-x sr` (k21 w11), not plain `-d` (k15 w10),
 reads. Every bwa index was verified by mapping 20,000 random exact 150-mers back and requiring none unmapped and none
 imperfect — a silently corrupt bwa index once made bwa hang for 22 hours. `setup_resource_dir.sh` builds whatever
 indexes a download is missing.
+
+## 2b. Host-contaminated contigs removed
+
+Six pan-genome contigs are host sequence assembled into a *Plasmodium* assembly, and twelve short host inserts sit inside
+otherwise genuine parasite contigs. Both are worse here than in a plain reference: host reads map to them with a perfect
+score, any best-hit rule labels them parasite, and they are then never removed. The six contigs are dropped and the
+twelve intervals replaced with N in the pan-genome, both host-filter genomes and the reagent contaminant filter. The
+source assemblies are cleaned the same way in `plasmodium_genome_refs`; see its `PROVENANCE.md`.
+
+Found with `host_contamination.py` (shipped in `plasmodium_genome_refs`) against both human genomes, *Macaca mulatta*
+GCF_049350105.2 and the two New World monkeys the *P. vivax* lab lines are passaged in. Ten of the twelve contaminated
+PkH contigs are macaque, the passage host.
+
+The human mitochondrion `NC_012920.1` was also added to host1, unmasked, and to its removal list. The NCBI T2T assembly
+has no mitochondrion, so host1 had never carried one. It is unmasked because the cross-mask of §2 had marked 3.1 kb of
+chrM as parasite-like solely on the strength of `PKNH_00_v2_archived_contig_40`, a macaque NUMT that is now gone; with it
+removed, no reference puts a single simulated read on chrM.
 
 ## 3. Separation genome
 

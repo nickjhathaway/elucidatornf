@@ -20,6 +20,12 @@ process SPECIES_SCREEN_SUBSAMPLE {
     seqtk sample -2 -s ${seed} "${r1}" ${n_pairs} | gzip -1 > sub_${sample_id}_R1.fastq.gz
     seqtk sample -2 -s ${seed} "${r2}" ${n_pairs} | gzip -1 > sub_${sample_id}_R2.fastq.gz
     """
+
+    stub:
+    """
+    echo | gzip > sub_${sample_id}_R1.fastq.gz
+    echo | gzip > sub_${sample_id}_R2.fastq.gz
+    """
 }
 
 
@@ -49,6 +55,12 @@ process SPECIES_SCREEN_COUNT {
 
     # mean trimmed read length, picks the correction matrix
     zcat "${r1}" | awk -v s=${sample_id} 'NR % 4 == 2 {n++; b += length(\$0)} END {printf "%s\\t%.1f\\n", s, n ? b / n : 0}' > ${sample_id}.read_length.txt
+    """
+
+    stub:
+    """
+    touch ${sample_id}.species_screen.tab.txt
+    printf '%s\\t150\\n' "${sample_id}" > ${sample_id}.read_length.txt
     """
 }
 
@@ -82,6 +94,12 @@ process SPECIES_SCREEN_CALL {
       --confidentReads ${params.species_screen_confident_reads} \\
       --outPrefix species_screen
     """
+
+    stub:
+    """
+    printf 'sample\\tprimary\\tpresent\\n' > species_screen_calls.tsv
+    printf 'sample\\tspecies\\treads\\tfrac\\n' > species_screen_species.tsv
+    """
 }
 
 
@@ -112,5 +130,13 @@ process SPECIES_SCREEN_CALL_SAMPLE {
       --minFrac ${params.species_coinfection_min_frac} \\
       --confidentReads ${params.species_screen_confident_reads} \\
       --outPrefix ${sample_id}.species_screen
+    """
+
+    stub:
+    """
+    printf 'sample\\tprimary\\tpresent\\n' > ${sample_id}.species_screen_calls.tsv
+    printf '%s\\tpf\\t.\\n' "${sample_id}" >> ${sample_id}.species_screen_calls.tsv
+    printf 'sample\\tspecies\\treads\\tfrac\\n' > ${sample_id}.species_screen_species.tsv
+    printf '%s\\tpf\\t0\\t1.0\\n' "${sample_id}" >> ${sample_id}.species_screen_species.tsv
     """
 }

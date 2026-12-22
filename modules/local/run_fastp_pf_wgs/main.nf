@@ -63,6 +63,14 @@ process FASTP_TRIM {
     exit 0
   fi
   """
+
+  stub:
+  """
+  echo | gzip > trimmed_${sample_id}_R1.fastq.gz
+  echo | gzip > trimmed_${sample_id}_R2.fastq.gz
+  echo '{"summary": {}}' | gzip > ${sample_id}.fastp.json.gz
+  echo "OK" > ${sample_id}.fastp.status.txt
+  """
 }
 
 

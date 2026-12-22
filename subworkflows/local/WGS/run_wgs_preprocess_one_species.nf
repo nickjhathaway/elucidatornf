@@ -44,7 +44,7 @@ process WRITE_FASTP_FAILURE_LIST {
 }
 
 
-workflow RUN_WGS_PREPROCESS_PF{
+workflow RUN_WGS_PREPROCESS_ONE_SPECIES{
     take:
     input_fastq_dir //a directory with all fastqs to be analyzed
     output_dir // the output directory

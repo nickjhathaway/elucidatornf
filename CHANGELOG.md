@@ -11,7 +11,7 @@ Initial release of nickjhathaway/elucidatornf, created with the [nf-core](https:
 
 - `--illumina_extractor_extra_args` for `illumina_clustering.nf`: extra arguments for the extraction (`SeekDeep extractorPairedEnd`, or `extractor` with `--illumina_single_end`), e.g. `--overLapErrorAllowed`
 - `--genome_ref_dir` and `--species` for `illumina_clustering.nf`, `illumina_read_qc.nf`, `nanopore_clustering.nf` and `pathweaver_extract_regions.nf`: the genomes, gffs, variant calling genomes, drug resistance positions and read QC host genome from one directory, in place of `--genome_dir`, `--gff_dir`, `--vc_primary_genome`, `--genome_fnp` and the rest, each of which still overrides it. Several species (`--species pf,pv`) for multi-species amplicon panels. `multigene_kmer_extraction.nf` takes its k-mer sets from it too. `assets/plasmodium_genome_refs/build_genome_refs.sh` builds the directory
-- `--known_amino_acid_changes_fnp` is now used, it was ignored and only `info/drug_resistant_aaPositions.tsv` next to the genome directory was looked for (still the default without `--genome_ref_dir`). `none` turns it off
+- `--known_amino_acid_changes_fnp` is now used, it was ignored and only the drug resistance table next to the genome directory was looked for (still the default without `--genome_ref_dir`): now `info/pf_drug_resistant_aaPositions.tsv`, falling back to the unprefixed `info/drug_resistant_aaPositions.tsv` of older genome directories. `none` turns it off
 - `--gff_dir` is used by `pathweaver_extract_regions.nf`, which otherwise looks in `info/gff/` next to the genome's directory, and it stops at the start when there's no gff
 - `--plasmodium_resource_dir` for `wgs_preprocess_plasmodium.nf`, `plasmodium_species_screen.nf` and `wgs_bam_species_screen.nf`: one directory with every reference file, instead of 10 flags. `assets/plasmodium_wgs_resources/build_resource_dir.sh` builds it (and three zips to share), `setup_resource_dir.sh` in it builds the indexes a download lacks, with `genome_sources.tsv` and `references.bib` crediting each genome's source. Relative paths in `--plasmodium_species_table` are now relative to the table
 - `mipwrangler.nf`: molecular inversion probe (MIP) analysis with MIPWrangler's slim pipeline (`mipProcessSample` per sample, `mipPopulationClusteringBatch` per batch of mip families, `mipMergeBatches`), writing a PMO with reads and UMIs per haplotype and read counts by stage; needs a MIPWrangler with these commands
@@ -32,6 +32,9 @@ Initial release of nickjhathaway/elucidatornf, created with the [nf-core](https:
 - `illumina_clustering.nf` and `illumina_read_qc.nf` search `--input_fastq_dir` recursively by default, like `nanopore_clustering.nf` (`--illumina_input_recursive false` for only the top level)
 
 ### `Fixed`
+
+- the drug resistance tables ship as `info/pf_drug_resistant_aaPositions.*`: they are *P. falciparum* only, and the genome reference directory now carries every species
+- the packaged host filter genomes no longer carry `_mycoplasma` in their names, because mycoplasma was moved out of them into the contaminant filter, which is the only pass that removes it now
 
 - `illumina_clustering.nf` and `illumina_read_qc.nf` say when no fastqs were found in `--input_fastq_dir` and why (none there, not named as pairs, only in subdirectories that weren't searched, or none in `--amplicon_samples_keep_file`), rather than that the read length couldn't be guessed
 - The extractor flag guessing (`AMPLICON_CLUSTER_AUTO_SEEKDEEP_FLAG_GENERATOR`) only looks at the input files the run processes (kept samples, properly paired/named files), so other files in `--input_fastq_dir`, e.g. single end fastqs, no longer make it fail

@@ -29,4 +29,9 @@ process WRITE_SAMPLE_NAME_KEY {
 ${text}
 EOF
     """
+
+  stub:
+  """
+  printf 'old_sample_name\\tnew_sample_name\\n' > sample_name_key.tsv
+  """
 }

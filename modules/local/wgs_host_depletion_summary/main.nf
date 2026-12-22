@@ -52,6 +52,11 @@ process WGS_HOST_DEPLETION_SAMPLE_SUMMARY {
             "\$kept_reads" "\$singletons" "\$final_pairs" "\$final_reads" "\$final_pct"
     } > ${sample_id}_host_depletion_summary.tab.txt
     """
+
+    stub:
+    """
+    touch ${sample_id}_host_depletion_summary.tab.txt
+    """
 }
 
 
@@ -76,5 +81,10 @@ process WGS_HOST_DEPLETION_RUN_SUMMARY {
         --delim tab \\
         --header \\
         --out host_depletion_summary.tsv.gz
+    """
+
+    stub:
+    """
+    echo | gzip > host_depletion_summary.tsv.gz
     """
 }

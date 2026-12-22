@@ -6,8 +6,8 @@ nextflow.enable.dsl = 2
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
     Host read depletion only — for submitting otherwise-raw data
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-    This is the host-filter core of run_wgs_preprocess_pf.nf with fastp trimming and the
-    final Pf mapping removed. Reads that survive the filter are byte-identical to the
+    This is the host-filter core of run_wgs_preprocess_one_species.nf with fastp trimming and the
+    final mapping to a parasite reference removed. Reads that survive the filter are byte-identical to the
     input reads (BamFilterByChroms restores the original orientation off the bam), so the
     only thing that happens to the data is removal of host reads and of any singletons
     the filtering creates.
@@ -35,7 +35,7 @@ include { WGS_HOST_DEPLETION_RUN_SUMMARY } from '../../../modules/local/wgs_host
 include { WRITE_SAMPLE_NAME_KEY } from '../../../modules/local/write_sample_name_key/main.nf'
 
 
-workflow RUN_WGS_HOST_DEPLETION_PF {
+workflow RUN_WGS_HOST_DEPLETION {
     take:
     input_fastq_dir // a directory with all fastqs to be analyzed
     output_dir      // the output directory

@@ -9,13 +9,16 @@ It replaces the files of <https://github.com/nickjhathaway/plasmodium_genomes>.
 
 There are three archives, which unpack into the same `plasmodium_genome_refs_v1/`:
 
-| archive | what |
-|---|---|
-| `plasmodium_genome_refs_v1.zip` | the *Plasmodium* genomes, annotations and everything else; always needed |
-| `plasmodium_genome_refs_v1_human_GRCh38.p14.zip` | human GRCh38.p14 and its annotation; optional |
-| `plasmodium_genome_refs_v1_human_T2T-CHM13v2.0.zip` | human T2T-CHM13v2.0 and its annotation; optional |
+| archive | where it is published | what |
+|---|---|---|
+| `plasmodium_genome_refs_v1.zip` | here | the *Plasmodium* genomes, annotations and everything else; always needed |
+| `plasmodium_genome_refs_v1_human_GRCh38.p14.zip` | with the WGS resources | human GRCh38.p14 and its annotation; optional |
+| `plasmodium_genome_refs_v1_human_T2T-CHM13v2.0.zip` | with the WGS resources | human T2T-CHM13v2.0 and its annotation; optional |
 
 A human genome is needed to look for host reads in read QC, and for host off-target amplification in primer design.
+Neither is in this record: the two human archives are published with the WGS resource package, which needs them
+anyway, so that a download of just the *Plasmodium* references stays small. They still unpack into `host/` here, which
+is where `genomes.tsv` and the workflows look for them.
 
 ```bash
 unzip plasmodium_genome_refs_v1.zip
@@ -43,13 +46,14 @@ plus about 6.5 GB for each human genome. `-p` leaves the human genomes unindexed
 | `genomes.tsv` | every genome: its species (`pf`, `pv`, `pm`, `poc`, `pow`, `pk` or `human`), whether it is that species' primary genome, and its files, relative to this directory |
 | `genomes/` | the *Plasmodium* genomes, `<genome>.fasta` |
 | `info/gff/` | their annotations, `<genome>.gff` |
-| `info/drug_resistant_aaPositions.tsv` | *P. falciparum* amino acid positions associated with drug resistance, as Pf3D7 transcripts |
-| `info/drug_resistant_aaPositions.bed`, `..._locs.tsv` | the Pf3D7 locations of those positions |
+| `info/pf_drug_resistant_aaPositions.tsv` | *P. falciparum* amino acid positions associated with drug resistance, as Pf3D7 transcripts |
+| `info/pf_drug_resistant_aaPositions.bed`, `..._locs.tsv` | the Pf3D7 locations of those positions |
 | `kmer_sets/multigene/` | 19-mers unique to each of 23 *P. falciparum* gene sets, for multigene k-mer extraction, with the regions (`beds/`) and sequences (`refs/`) they came from |
 | `kmer_sets/rnaseq/` | the two k-mer tables of the RNA-seq workflow: `kmer_filter_table.tsv.gz` (rRNA, mycoplasma, rest of the genome) and `kmer_sort_table.tsv.gz` (58 gene sets, mycoplasma, rest of the genome) |
 | `hmms/` | HMMER3 models of rifins, stevors, surfins and var domains; see the table below. The var domain models are based on Rask et al. 2010 (`rask2010_var_domains` in `references.bib`), the others were built by the author of elucidatornf |
 | `host/` | the human genomes and annotations, kept apart because the tools use every genome in `genomes/` unless told which |
 | `genome_sources.tsv` | where each genome came from, what was changed, and its keys in `references.bib` |
+| `host_contamination.py` | finds and removes host sequence assembled into a parasite reference, and the annotation records on it; the genomes here have already been through it, see `PROVENANCE.md` | 
 | `references.bib` | the publications to credit |
 | `PROVENANCE.md` | how every file that isn't a downloaded genome was made, with the commands |
 | `setup_genome_refs.sh` | checks the files and builds missing indexes |

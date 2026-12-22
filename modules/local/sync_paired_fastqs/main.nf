@@ -68,4 +68,17 @@ process SYNC_PAIRED_FASTQS {
             "${sample_id}" "\$in_r1" "\$in_r2" "\$out_r1" "\$(( out_r1 + out_r2 ))" "\$dropped"
     } > ${sample_id}_pairing.tab.txt
     """
+
+    stub:
+    def save_unpaired = params.wgs_depletion_save_unpaired ? 'yes' : ''
+    """
+    echo | gzip > ${sample_id}_R1.fastq.gz
+    echo | gzip > ${sample_id}_R2.fastq.gz
+    printf 'sample_id\\tkept_r1_reads\\tkept_r2_reads\\tfinal_pairs\\tfinal_reads\\tsingletons_discarded\\n' \\
+        > ${sample_id}_pairing.tab.txt
+    printf '%s\\t0\\t0\\t0\\t0\\t0\\n' "${sample_id}" >> ${sample_id}_pairing.tab.txt
+    if [ -n "${save_unpaired}" ]; then
+        echo | gzip > ${sample_id}_unpaired.fastq.gz
+    fi
+    """
 }

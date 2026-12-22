@@ -333,7 +333,7 @@
                 },
                 "known_amino_acid_changes_fnp": {
                     "type": "string",
-                    "description": "a table of known amino acid changes (drug resistance positions), default the one of --genome_ref_dir, or info/drug_resistant_aaPositions.tsv next to the genome directory; none to go without"
+                    "description": "a table of known amino acid changes (drug resistance positions), default the one of --genome_ref_dir, or info/pf_drug_resistant_aaPositions.tsv next to the genome directory; none to go without"
                 },
                 "vc_extra_args": {
                     "type": "string",
@@ -752,7 +752,29 @@
         },
         "rnaseq_salmon_index": {
             "type": "string",
-            "description": "the index for salmon quant"
+            "description": "the index for salmon quant; when the salmon that runs cannot read it, it is rebuilt from the gentrome and decoy list unless --rnaseq_salmon_index_rebuild is false"
+        },
+        "rnaseq_salmon_index_rebuild": {
+            "type": "boolean",
+            "default": true,
+            "description": "build a salmon index with the salmon that quantifies when it cannot read the one given (salmon refuses another version's index, 2.8.0 vs 2.11.0 included); needs the gentrome and decoy list, and publishes salmon_index_<version> beside the index given"
+        },
+        "rnaseq_salmon_gentrome_fnp": {
+            "type": "string",
+            "description": "the gentrome a salmon index is rebuilt from; default salmon_build/gentrome_dual.fa.gz in --rnaseq_ref_files_dir"
+        },
+        "rnaseq_salmon_decoys_fnp": {
+            "type": "string",
+            "description": "the decoy sequence names a salmon index is rebuilt with; default salmon_build/decoys_dual.txt in --rnaseq_ref_files_dir"
+        },
+        "rnaseq_salmon_index_rebuild_dir": {
+            "type": "string",
+            "description": "where a rebuilt salmon index is published; default beside the index that was given"
+        },
+        "rnaseq_salmon_index_kmer": {
+            "type": "integer",
+            "default": 31,
+            "description": "salmon index -k when the index is rebuilt; the shipped index used 31"
         },
         "rnaseq_skip_existing": {
             "type": "boolean",

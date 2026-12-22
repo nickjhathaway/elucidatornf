@@ -1,0 +1,66 @@
+nextflow_pipeline {
+
+    name "wgs_host_depletion"
+    script "../wgs_host_depletion.nf"
+    tag 'wgs'
+    tag 'pipeline'
+
+    test("a stub run depletes every sample and writes the filter tables") {
+
+        options "-stub"
+
+        when {
+            params {
+                input_fastq_dir         = "${projectDir}/tests/fixtures/fastq"
+                plasmodium_resource_dir = "${projectDir}/tests/fixtures/resource_dir_stub"
+                outdir                  = "${outputDir}"
+            }
+        }
+
+        then {
+            assertAll(
+                { assert workflow.success },
+                // both samples come through both filter passes and the pairing step
+                { assert path("${outputDir}/host_depleted_fastqs/samp_a_R1.fastq.gz").exists() },
+                { assert path("${outputDir}/host_depleted_fastqs/samp_a_R2.fastq.gz").exists() },
+                { assert path("${outputDir}/host_depleted_fastqs/samp_b_R1.fastq.gz").exists() },
+                { assert path("${outputDir}/host_depleted_fastqs/samp_b_R2.fastq.gz").exists() },
+                // the per-sample counts a run is read with, and the run-level summary over them
+                { assert path("${outputDir}/host_filter_info/samp_a_filteredByChrom.tsv.gz").exists() },
+                { assert path("${outputDir}/host_filter_info/samp_a_totalReadCounts.tsv.gz").exists() },
+                { assert path("${outputDir}/host_filter_info/samp_b_filteredByChrom.tsv.gz").exists() },
+                { assert path("${outputDir}/host_filter_info/samp_b_totalReadCounts.tsv.gz").exists() },
+                { assert path("${outputDir}/host_filter_info/host_depletion_summary.tsv.gz").exists() },
+                { assert path("${outputDir}/host_filter_info/sample_name_key.tsv").exists() },
+                // --wgs_depletion_save_unpaired is off by default, so no singleton is published.
+                // The directory itself can still be there: Nextflow creates a publishDir even when
+                // its pattern matches nothing.
+                {
+                    def singletons = new File("${outputDir}/discarded_singletons")
+                    assert !singletons.exists() || singletons.list().length == 0
+                }
+            )
+        }
+    }
+
+    test("it stops before any task when no reference is given") {
+
+        options "-stub"
+
+        when {
+            params {
+                input_fastq_dir = "${projectDir}/tests/fixtures/fastq"
+                outdir          = "${outputDir}"
+            }
+        }
+
+        then {
+            assertAll(
+                { assert workflow.failed },
+                { assert workflow.stdout.join('\n').contains('--plasmodium_resource_dir') ||
+                         workflow.errorReport.contains('--plasmodium_resource_dir') }
+            )
+        }
+    }
+
+}
