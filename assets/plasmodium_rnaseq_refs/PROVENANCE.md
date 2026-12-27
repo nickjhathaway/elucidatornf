@@ -16,6 +16,19 @@ Downloads, October 2025 unless noted:
 | SILVA 138.1 (`arb-silva.de`) | SSU and LSU NR99 reference rRNA |
 | Malaria Cell Atlas (`malariacellatlas.org/downloads/pf-ch10x-set3.zip`) | the 10x gametocyte time course |
 
+## Rebuilding, and where these files come from
+
+`build_rnaseq_refs.sh` copies every file and checks it against its source's md5. host1 and the contaminant filter
+come from the same frozen snapshot the WGS package is built from (`plasmodium_refs_sources/v1/`), so the two
+packages ship one identical human filter rather than two that can drift; they used to be read out of the built WGS
+package, which made this build depend on that one having been run and on its directory layout. The k-mer tables
+and HMMs come from the core package, not this tree's older copies.
+
+This package's own inputs -- host2's transcriptome filter, the Pf genome, the single-cell reference and the salmon
+index -- are frozen in that snapshot under `rnaseq_sources/`. They were built on arwen, under
+`/data/general/nhathaway/projects/rna_seq_var_2025_10_21`, which njh does not mount, so until they were frozen this
+package could only be rebuilt on arwen. Set `SRC` and `SALMON_SRC` to build from arwen's copies instead.
+
 ## salmon index
 
 ```bash
@@ -54,16 +67,23 @@ zcat Pf3D7.cdna.all.fa.gz gencode.v49.transcripts.fa.gz > host2_genome.fasta
 elucidator printNames --fasta gencode.v49.transcripts.fa.gz --trimAtWhiteSpace > host2_remove_contigs.txt
 ```
 
-`host1_genome.fasta` is the *P. falciparum* host filter of the WGS work: the allPf pan-genome, the human T2T-CHM13v2.0
-masked where simulated *Plasmodium* reads map, and *Mycoplasma orale* and *M. arginini*.
-`host1_remove_contigs.txt` is its 24 human contigs plus the two mycoplasmas. How that genome was built — the pan-genome,
-the low-complexity masking (`bbmask.sh window=80 entropy=0.70 ke=5`) and the cross-map masking (`randomreads.sh` at 50x,
-`minimap2 -x sr` and `bwa mem`, mosdepth 1 kb bins at 10x, merged and padded) — is in the WGS resource package's
-`PROVENANCE.md`.
+`allPfPvPmPocPowPk_maxcrossmasked-T2T-CHM13v2.0.fasta` is the same host filter the WGS resource package ships: the
+six-species pan-genome plus the human T2T-CHM13v2.0 cross-masked against all of them, with the mycoplasmas moved out
+to the contaminant filter, and with the GRCh38-only gap set appended (4,163 pieces, 14.2 Mb, prefixed
+`GRCh38only_`; see the WGS package's `PROVENANCE.md` §2, since the two packages ship a byte-identical host1).
+`T2T-CHM13v2.0_host_chroms.txt` is its 4,188 host contigs — the 25 human chromosomes and the gap pieces. It replaced an RNA-seq-only,
+*Pf*-cross-masked build carrying the mycoplasmas; measured on the 32 PRJNA679547 ex vivo samples the swap keeps
+0.007% more pairs overall and moves 0.012% of input out as *Pf*, so it is neutral, and the two packages no longer
+carry two different human filters. How that genome was built — the pan-genome, the low-complexity masking
+(`bbmask.sh window=80 entropy=0.70 ke=5`) and the cross-map masking (`randomreads.sh` at 50x, `minimap2 -x sr`
+and `bwa mem`, mosdepth 1 kb bins at 10x, merged and padded) — is in the WGS resource package's `PROVENANCE.md`,
+which also covers the contaminant filter. The copy of that filter here was two mycoplasma records behind; it was
+brought back in step 2026-12-24, when the staphylococcal set was added, so both packages now ship the same 26,739
+records and the same 81-contig removal list.
 
 `pf_genome.fasta.gz` is the Ensembl `dna.toplevel` as downloaded.
 
-*Checked:* `host1_genome.fasta`, `host2_genome.fasta`, `host2_remove_contigs.txt`, `pf_genome.fasta.gz`, the decoy list
+*Checked:* `allPfPvPmPocPowPk_maxcrossmasked-T2T-CHM13v2.0.fasta`, `host2_genome.fasta`, `host2_remove_contigs.txt`, `pf_genome.fasta.gz`, the decoy list
 and the gentrome all rebuild byte-identical from these commands (December 2026).
 
 ## k-mer tables

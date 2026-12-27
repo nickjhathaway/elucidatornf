@@ -4,9 +4,10 @@ nextflow.enable.dsl = 2
 /*
     Species-aware WGS preprocess for Plasmodium, including co-infections.
 
-    fastp → host filter (minimap2 + bwa against two host genomes, normally the combined
-    all-species ones) → optional reagent-contaminant/mycoplasma filter (minimap2 against
-    parasites + contaminants, then bwa on what it left unmapped) → residual-host removal
+    fastp → optional reagent-contaminant/mycoplasma filter (minimap2 against parasites +
+    contaminants) → host filter (minimap2 + bwa against one or two host genomes, normally the
+    combined all-species ones) → the contaminant filter's bwa pass on what the host filter
+    left unplaced → residual-host removal
     (parasite vs the unmasked host by the same relative test, every sample) → species screen of the
     cleaned reads (or --species_calls) →
     co-infected samples' pairs assigned to species by species-level alignment score
@@ -83,7 +84,7 @@ main:
         // make_host_residual_genome.sh joins them after download rather than the package carrying a third copy
         def host_residual_absent = [host_residual_fasta, host_residual_labels].findAll { f -> !f.exists() }
         if (host_residual_absent) {
-            error "the residual-host filter genome is not built yet (${host_residual_absent.join(', ')}). Build it with make_host_residual_genome.sh --separation <separation_genome/*.fasta> --separation-labels <its labels> --host <unmasked host genome, e.g. the genome reference package's host/T2T-CHM13v2.0.fasta>, or pass --wgs_host_residual_filter false"
+            error "the residual-host filter genome is not built yet (${host_residual_absent.join(', ')}). Build it with make_host_residual_genome.sh --separation <wgs_resources/separation_genome/*.fasta> --separation-labels <its labels> --host <unmasked host genome, e.g. the reference tree's host/T2T-CHM13v2.0.fasta from the human archive>, or pass --wgs_host_residual_filter false"
         }
         ['amb', 'ann', 'bwt', 'pac', 'sa'].each { ext ->
             if (!file("${host_residual_fasta}.${ext}").exists()) {

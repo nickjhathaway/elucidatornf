@@ -5,6 +5,15 @@ primer pool design use, in one directory: 20 *Plasmodium* genomes from six speci
 sets and HMMs for multigene families and genes of interest.
 It replaces the files of <https://github.com/nickjhathaway/plasmodium_genomes>.
 
+
+> **These files are a subtree of one reference tree.** Since 2026-12-24 the three reference packages
+> unpack into a single root, `plasmodium_refs_v1/`, which both `--genome_ref_dir` and
+> `--plasmodium_resource_dir` point at. The root's `manifest.tsv` names every file any workflow needs,
+> by a path relative to the root, so the host and contaminant filters are shared rather than copied and
+> a parasite-only download is about 1 GB. Run `setup_reference_tree.sh` at the root once after
+> unpacking. See [docs/design/reference_packages.md](../../docs/design/reference_packages.md) for the
+> layout, the five archives and what changed.
+
 ## Setup after downloading
 
 There are three archives, which unpack into the same `plasmodium_genome_refs_v1/`:
@@ -26,14 +35,14 @@ unzip plasmodium_genome_refs_v1_human_GRCh38.p14.zip      # optional
 unzip plasmodium_genome_refs_v1_human_T2T-CHM13v2.0.zip   # optional
 ```
 
-`setup_genome_refs.sh` then checks the files and builds the indexes the tools look for. Run it in the workflows' container:
+`setup_reference_tree.sh` then checks the files and builds the indexes the tools look for. Run it in the workflows' container:
 
 ```bash
-apptainer exec oras://ghcr.io/nickjhathaway/elucidator-sif:develop bash plasmodium_genome_refs_v1/setup_genome_refs.sh
+apptainer exec oras://ghcr.io/nickjhathaway/elucidator-sif:develop bash plasmodium_genome_refs_v1/setup_reference_tree.sh
 ```
 
 ```bash
-docker run --rm -u $(id -u):$(id -g) -v "$PWD":"$PWD" -w "$PWD" nickjhathaway/elucidator:develop bash plasmodium_genome_refs_v1/setup_genome_refs.sh
+docker run --rm -u $(id -u):$(id -g) -v "$PWD":"$PWD" -w "$PWD" nickjhathaway/elucidator:develop bash plasmodium_genome_refs_v1/setup_reference_tree.sh
 ```
 
 On a 48-core server this took 3.5 minutes with both human genomes (`-t 4`, the default). The finished directory takes 4.5 GB of disk,
@@ -56,7 +65,8 @@ plus about 6.5 GB for each human genome. `-p` leaves the human genomes unindexed
 | `host_contamination.py` | finds and removes host sequence assembled into a parasite reference, and the annotation records on it; the genomes here have already been through it, see `PROVENANCE.md` | 
 | `references.bib` | the publications to credit |
 | `PROVENANCE.md` | how every file that isn't a downloaded genome was made, with the commands |
-| `setup_genome_refs.sh` | checks the files and builds missing indexes |
+| `setup_reference_tree.sh` | checks the files and builds missing indexes |
+| `reference_setup/` | `build_reference_indexes.py`, which rebuilds whichever indexes a download does not carry |
 | `md5sum.txt`, `host/*.md5` | checksums; check with `md5sum -c` from this directory |
 
 ### HMMs
@@ -117,7 +127,7 @@ awk -F'\t' '$2 == "pf" {print $1}' genomes.tsv | paste -sd, -
 ## Adding a genome
 
 Put `<genome>.fasta` in `genomes/` and `<genome>.gff` in `info/gff/`, with the same contig names in both, add a row to
-`genomes.tsv`, and run `setup_genome_refs.sh` again, which only builds the missing indexes.
+`genomes.tsv`, and run `setup_reference_tree.sh` again, which only builds the missing indexes.
 
 ## Credit
 

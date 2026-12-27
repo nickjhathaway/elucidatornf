@@ -30,8 +30,18 @@ ${text}
 EOF
     """
 
+  // the table is built in groovy, not by a tool, so the stub writes the real thing
   stub:
+  def header = "old_sample_name\tnew_sample_name\n"
+  def sorted = (lines ?: []).sort { a, b ->
+    a.split('\t', 2)[0] <=> b.split('\t', 2)[0]
+  }
+  def body = sorted.join('\n')
+  def text = header + (body ? body : "")
+
   """
-  printf 'old_sample_name\\tnew_sample_name\\n' > sample_name_key.tsv
+  cat > sample_name_key.tsv <<'EOF'
+${text}
+EOF
   """
 }

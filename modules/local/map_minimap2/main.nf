@@ -13,9 +13,10 @@ process MAP_MINIMAP2 {
     // unsorted: minimap2's output order keeps mates together, which is all BamFilterByChroms needs; a coordinate sort
     // would add its buffers to the index's memory and split mates apart in the filter's cache
     def aux_cpus = Math.max(1, (task.cpus as int).intdiv(4))
+    def extra_args = task.ext.args ? " ${task.ext.args}" : ''
     """
 
-    minimap2 -x sr -a --secondary=no -t ${task.cpus} \\
+    minimap2 -x sr -a --secondary=no${extra_args} -t ${task.cpus} \\
       "${genome_mmi_fnp}" "${r1}" "${r2}" \\
       2> ${sample_id}.minimap2.log.txt \\
     | samtools view -@ ${aux_cpus} -b -o ${sample_id}.bam - \\

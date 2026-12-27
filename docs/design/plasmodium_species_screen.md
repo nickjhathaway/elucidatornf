@@ -236,11 +236,15 @@ species labels replace a contig prefix, so only the final reference is per speci
 
 **One resource directory (2026-12-15).** `--plasmodium_resource_dir` replaces the 10 reference flags of the three species
 workflows (`lib/PlasmodiumResources.groovy`).
+
+> Superseded on 2026-12-24: that directory is now a subtree of one reference tree, and the zips below are the five archives
+> described in [reference_packages.md](reference_packages.md#one-tree-several-archives-2026-12-24). The paths and sizes in this
+> entry are what v1 looked like as three packages.
 - njh: `/tank/data/plasmodium/plasmodium_wgs_resources/v1` (42 GB, 32 GB on the compressed `/tank`), with the three zips to upload to
   Zenodo beside it: `plasmodium_wgs_resources_v1.zip` (2.6 GB, everything but the bwa and minimap2 indexes) and
   `plasmodium_wgs_resources_v1_human_bwa_indexes.zip` (7.6 GB, optional) and `plasmodium_wgs_resources_v1_human_minimap2_indexes.zip`
   (11.3 GB, optional).
-- `setup_resource_dir.sh`, in the package, checks a download and builds the indexes it lacks, then compares them with the originals'
+- `setup_reference_tree.sh`, in the package, checks a download and builds the indexes it lacks, then compares them with the originals'
   md5s. Tested in the elucidator image on njh: 11 min with the human bwa zip, 1 h 26 min without, byte-identical both times.
   The human minimap2 indexes build in 1.5 min each but peak at 22 GB of memory (the same with 1 thread), against 12 GB for mapping with
   them, so they have their own zip. `-w` builds on a local disk,
@@ -301,17 +305,28 @@ genomes: Pf, Pv and all-species, each with the summed and the single-assembly ("
   because they no longer fall through to bwa. minimap2 memory is 11.7 GB vs 11.4 GB.
 - **Chosen (Nick, 2026-11-30): option (b) with the max rule (`all_max`).** Installed as T2T and GRCh38 versions in
   njh `/tank/data/plasmodium/wgs_species_pan_genomes/host_genomes/` (`allPfPvPmPocPowPk_maxcrossmasked-{T2T-CHM13v2.0,GRCh38.p14}_mycoplasma.fasta`,
-  contigs files `{T2T-CHM13v2.0,GRCh38.p14}_human_myco_chroms.txt`; README there). Caveat: about 1,300 per million human pairs land
+  contigs files `{T2T-CHM13v2.0,GRCh38.p14}_host_chroms.txt`; README there). Caveat: about 1,300 per million human pairs land
   on parasite contigs, spread across species (Pf 455, Pm 266, Pk 223, Pow 217). The screen (C2) must treat these
   as background before calling a minority species.
 - **Reagent contaminant + mycoplasma filter (2026-12-03), a separate step, not in the host genomes:**
   - 25 reagent/kit contaminant bacteria (`/tank/data/genomes/reagent_contaminants/`, 140 Mb) plus *M. orale/arginini*.
     They were chosen from the 4-sample test's unmapped pairs (Ralstonia, Burkholderia, Pseudomonas, Pandoraea) plus the
     usual kit-contaminant genera.
-  - After host depletion, reads are mapped with minimap2 to the separation genome plus these bacteria and mycoplasma (njh
+  - Reads are mapped with minimap2 to the separation genome plus these bacteria and mycoplasma (njh
     `.../wgs_species_pan_genomes/contam_filter/`, 370 Mb, `scripts/build_contam_filter_genome.sh`). Pairs on the 54
     `contam`/`myco` contigs are removed (`BAM_FILTER_BY_CHROMS`), and unmapped pairs stay. What minimap2 leaves unmapped
     then goes through bwa (`-M`) against the same genome and filter, like the host chain's second pass.
+  - **Order (2026-12-23): minimap2 before the host passes, bwa after them.** Both used to run after the host passes.
+    Once mycoplasma left the host genomes that hid most of it: of PfDd2's 748 mycoplasma pairs (score ≥ 50% of the
+    pair's length, better than parasite and unmasked human by ≥ 10), host1 called 217 human and left 463 unmapped, and
+    68 reached the filter. None reached the final BAM. Mapped to the contaminants first, all 748 are caught.
+    - **`-s 140`** on that minimap2 pass (`conf/base.config`), because it now sees all the human reads. At the default
+      `-s 40`, 429 of the 452 pairs it took from 3M pairs each of ST130 and 8078138168 weren't clear contaminants,
+      and 426 of those scored as well or better on human. At 140 it was 2 of 12, with all 748 of PfDd2's still caught.
+    - **bwa stays after the host passes**, on what the last host bwa pass kept, so it doesn't align every human read.
+  - **Host-unmapped reads were lost with `--wgs_host2_filter false` (fixed 2026-12-23).** host1's bwa filter wrote its
+    unmapped pairs to a separate file for host2, and without host2 nothing read it: 56 to 250,844 reads per sample in
+    the 14-sample test. The last host pass now keeps them, as host2's always did.
   - Params: `--wgs_contam_filter_genome_fasta_fnp` (its `.mmi` and bwa index beside it) and
     `--wgs_contam_filter_contigs_fnp contam_myco_chroms.txt`. Null skips the step. Counts go to
     `fastp_and_filter_info/<sample>_contam_{minimap2,bwa}_filt_*`.

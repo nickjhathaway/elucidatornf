@@ -1,5 +1,13 @@
 # Plasmodium RNA-seq reference files
 
+> **These files are a subtree of one reference tree.** Since 2026-12-24 the three reference packages
+> unpack into a single root, `plasmodium_refs_v1/`, which both `--genome_ref_dir` and
+> `--plasmodium_resource_dir` point at. The root's `manifest.tsv` names every file any workflow needs,
+> by a path relative to the root, so the host and contaminant filters are shared rather than copied and
+> a parasite-only download is about 1 GB. Run `setup_reference_tree.sh` at the root once after
+> unpacking. See [docs/design/reference_packages.md](../../docs/design/reference_packages.md) for the
+> layout, the five archives and what changed.
+
 The reference files that elucidatornf's *P. falciparum* RNA-seq workflow (`rnaseq_process_pf.nf`) needs, in one
 directory, for `--rnaseq_ref_files_dir`. About 23 GB.
 
@@ -18,8 +26,10 @@ the workflow starts.
 
 | path | param it fills | what |
 |---|---|---|
-| `host1_genome.fasta` (+ bwa `.amb .ann .bwt .pac .sa`, `.mmi`) | `--rnaseq_host1_filter_genome_fasta_fnp` | first host filter: the *P. falciparum* pan-genome, *Pf*-cross-masked T2T-CHM13v2.0 and the two mycoplasmas |
-| `host1_remove_contigs.txt` | `--rnaseq_host1_filter_contigs_fnp` | the 26 human and mycoplasma contigs whose reads are removed |
+| `allPfPvPmPocPowPk_maxcrossmasked-T2T-CHM13v2.0.fasta` (+ bwa `.amb .ann .bwt .pac .sa`, `.mmi`) | `--rnaseq_host1_filter_genome_fasta_fnp` | first host filter, the same genome the WGS package ships: the six-species pan-genome and the cross-masked human T2T-CHM13v2.0 |
+| `T2T-CHM13v2.0_host_chroms.txt` | `--rnaseq_host1_filter_contigs_fnp` | the 25 human contigs whose reads are removed |
+| `allPfPvPmPocPowPk_reagent_contaminants_mycoplasma.fasta` (+ bwa indexes, `.mmi`) | `--rnaseq_contam_filter_genome_fasta_fnp` | the reagent-contaminant and mycoplasma filter, shared with the WGS package; on by default |
+| `contam_myco_chroms.txt` | `--rnaseq_contam_filter_contigs_fnp` | the contaminant and mycoplasma contigs whose reads are removed |
 | `host2_genome.fasta` (+ bwa indexes, `.mmi`) | `--rnaseq_host2_filter_genome_fasta_fnp` | second host filter, at the transcript level: Pf3D7 cDNA + GENCODE v49 human transcripts |
 | `host2_remove_contigs.txt` | `--rnaseq_host2_filter_contigs_fnp` | the 533,740 human transcript names to remove |
 | `salmon_index/` | `--rnaseq_salmon_index` | salmon index of human + Pf transcripts with both genomes as decoys. Built from `salmon_build/` by the setup, or downloaded; a symlink to the `salmon_index_<version>` that is current |

@@ -69,8 +69,8 @@ A human minimap2 index peaks at 20-22 GB. On a machine with less, the plan says 
 
 ```
 OUT OF MEMORY: 2 artifact(s) need more than the 14.0 GB this machine has free
-  wgs_resources:host_filter_genomes/..._maxcrossmasked-GRCh38.p14_mycoplasma.mmi needs 25.5 GB to build
-  wgs_resources:host_filter_genomes/..._maxcrossmasked-T2T-CHM13v2.0_mycoplasma.mmi needs 22.5 GB to build
+  wgs_resources:host_filter_genomes/..._maxcrossmasked-GRCh38.p14.mmi needs 25.5 GB to build
+  wgs_resources:host_filter_genomes/..._maxcrossmasked-T2T-CHM13v2.0.mmi needs 22.5 GB to build
   -> download plasmodium_wgs_resources_v1_human_minimap2_indexes.zip instead of building these
 ```
 
@@ -193,7 +193,7 @@ not on the PATH; nothing here builds a real index.
 
 ## The per-package scripts this came from
 
-`plasmodium_genome_refs/setup_genome_refs.sh` and `plasmodium_wgs_resources/setup_resource_dir.sh` do the same job
+`setup_reference_tree.sh`, at the root of the reference tree, does the same job
 for one package each, with the md5 check of a download that this script does not do. They stay for now. This one
 covers all three packages, the RNA-seq one included, which had no setup script, and is what the plan, the memory
 budget and the `final_refs` linking are in.

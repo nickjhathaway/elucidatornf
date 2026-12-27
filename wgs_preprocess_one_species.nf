@@ -4,12 +4,15 @@ nextflow.enable.dsl = 2
 /*
     WGS preprocessing for one species, named rather than worked out.
 
-    fastp trimming, then the two host filter passes (minimap2 then bwa against each filter
-    genome, keeping everything that is not on the genome's listed host contigs), then what
-    survives is mapped to a single reference with markdup. The filter genomes of the
-    resource package hold all six Plasmodium species, so the parasite half competes for
-    reads and nothing up to the final mapping is species specific: --species only picks the
+    The same filter chain as wgs_preprocess_plasmodium.nf -- fastp, then the reagent
+    contaminant/mycoplasma filter around the host passes (minimap2 then bwa against each filter
+    genome, keeping everything that is not on the genome's listed host contigs), then residual-host
+    removal -- and then what survives is mapped to a single reference with markdup. The filter
+    genomes of the reference tree hold all six Plasmodium species, so the parasite half competes
+    for reads and nothing up to the final mapping is species specific: --species only picks the
     reference the reads end up on.
+
+    A library split over several lanes is one sample with --wgs_merge_same_sample_inputs.
 
     For samples whose species is not known, or that may hold more than one, use
     wgs_preprocess_plasmodium.nf, which screens each sample and maps each species' reads to
@@ -38,15 +41,20 @@ main:
     }
 
     def missing = ['input_fastq_dir', 'outdir'].findAll { name -> params[name] == null }
-    missing += [
-        'wgs_host1_filter_genome_fasta_fnp', 'wgs_host1_filter_contigs_fnp',
-        'wgs_host2_filter_genome_fasta_fnp', 'wgs_host2_filter_contigs_fnp']
+    missing += ['wgs_host1_filter_genome_fasta_fnp', 'wgs_host1_filter_contigs_fnp']
         .findAll { name -> ref_files[name] == null }
     if (final_genome.path == null) {
         missing << 'wgs_final_genome_fasta_fnp'
     }
     if (missing) {
         error "flags ${missing.collect { name -> '--' + name }.join(', ')} must be specified! --plasmodium_resource_dir gives all the reference files"
+    }
+
+    // the second host genome, the contaminant filter and residual-host removal: each on unless its flag
+    // is off, and then its reference files are required
+    def opt = WgsFilterRefs.resolve(params, ref_files, { path -> file(path) })
+    if (opt.errors) {
+        error opt.errors.join('\n  ')
     }
     if (ref_files.wgs_final_genome_fasta_fnp == null) {
         log.info "mapping ${species} reads to ${final_genome.path}, from ${ref_files.plasmodium_species_table}"
@@ -62,9 +70,13 @@ main:
      file(params.outdir),
      file(ref_files.wgs_host1_filter_genome_fasta_fnp),
      file(ref_files.wgs_host1_filter_contigs_fnp),
-     file(ref_files.wgs_host2_filter_genome_fasta_fnp),
-     file(ref_files.wgs_host2_filter_contigs_fnp),
-     file(final_genome.path)
+     opt.host2_fasta,
+     opt.host2_contigs,
+     file(final_genome.path),
+     opt.contam_fasta,
+     opt.contam_contigs,
+     opt.residual_fasta,
+     opt.residual_labels
      )
 }
 

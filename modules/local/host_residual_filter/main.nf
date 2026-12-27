@@ -25,7 +25,7 @@ process HOST_RESIDUAL_FILTER {
             path("${sample_id}_hostfilt_R1.fastq.gz"),
             path("${sample_id}_hostfilt_R2.fastq.gz"), emit: reads
     tuple val(sample_id), path("${sample_id}_hostfilt_speciesAssignment.tsv"), emit: counts
-    tuple val(sample_id), path("${sample_id}_hostfilt_totalReadCounts.tsv.gz"), emit: count_tab
+    tuple val(sample_id), path("${sample_id}_hostfilt_totalReadCounts.tab.txt"), emit: count_tab
 
     script:
     // -a -P -K: as SPECIES_SEPARATE, see modules/local/species_separation/main.nf
@@ -59,6 +59,8 @@ process HOST_RESIDUAL_FILTER {
 
     # the same shape as a BAM_FILTER_BY_CHROMS table, so it row-binds with the host and contaminant passes and
     # WGS_BUILD_FINAL_SAMPLE_SUMMARY can read it. Those counts are reads, so the pair counts are doubled.
+    # The name must end in _totalReadCounts.tab.txt: COMBINE_FILTER_COUNT_TABLES selects rows to bind with
+    # `elucidator rBind --contains _totalReadCounts.tab.txt`, so any other name is dropped without an error.
     # The `filter` value deliberately does not start with `host`: the summary selects the absolute host passes
     # with '^host', which would otherwise swallow these rows too.
     awk -F'\\t' -v sid="${sample_id}" 'BEGIN { OFS = "\\t" }
@@ -71,13 +73,13 @@ process HOST_RESIDUAL_FILTER {
           print sid, "keptPairs", kept, (total > 0 ? kept / total : 0), total, "residual_host_filt"
           print sid, "filteredPairs", filtered, (total > 0 ? filtered / total : 0), total, "residual_host_filt"
         }' ${sample_id}_hostfilt_speciesAssignment.tsv \\
-      | gzip -c > ${sample_id}_hostfilt_totalReadCounts.tsv.gz
+      > ${sample_id}_hostfilt_totalReadCounts.tab.txt
     """
 
     stub:
     """
     for r in R1 R2; do echo -n | gzip > ${sample_id}_hostfilt_\${r}.fastq.gz; done
     touch ${sample_id}_hostfilt_speciesAssignment.tsv
-    echo -n | gzip > ${sample_id}_hostfilt_totalReadCounts.tsv.gz
+    touch ${sample_id}_hostfilt_totalReadCounts.tab.txt
     """
 }

@@ -551,6 +551,16 @@
             "type": "string",
             "description": "a two column file for renaming wgs file"
         },
+        "wgs_merge_same_sample_inputs": {
+            "type": "boolean",
+            "default": false,
+            "description": "merge the input pairs that get the same sample name into one pair before fastp (e.g. a library split over several lanes) rather than stopping the run"
+        },
+        "wgs_sample_name_strip_regex": {
+            "type": "string",
+            "default": "_S\\d+_L\\d{3}$",
+            "description": "stripped off the end of each read pair's file-name key to get its sample name when wgs_merge_same_sample_inputs is on; the default drops an Illumina _S<index>_L<lane> suffix"
+        },
         "wgs_skip_existing": {
             "type": "boolean",
             "default": true,

@@ -18,7 +18,7 @@ PvW1	Plasmodium vivax	W1	GCA_914969965.1	VEuPathDB	VEuPathDB	none	minassian2021_
 PmUG01	Plasmodium malariae	UG01	GCA_900090045.1	VEuPathDB	VEuPathDB	none	rutledge2017_pm_po,alvarezjarreta2024_veupathdb
 Poc221	Plasmodium ovale curtisi	Poc221	GCA_060229945.1	https://github.com/MatthewHiggins2017/HigginsMPovaleReferences	https://github.com/MatthewHiggins2017/HigginsMPovaleReferences	none	higgins2024_poc221_pow222
 Pow222	Plasmodium ovale wallikeri	Pow222	GCA_060229965.1	https://github.com/MatthewHiggins2017/HigginsMPovaleReferences	https://github.com/MatthewHiggins2017/HigginsMPovaleReferences	3 stretches (211 bp) of adapter sequence replaced with N	higgins2024_poc221_pow222
-PkH	Plasmodium knowlesi	H	GCA_000006355.3	VEuPathDB	VEuPathDB	none	pain2008_pkh,alvarezjarreta2024_veupathdb
+PkH	Plasmodium knowlesi	H	GCA_000006355.3	VEuPathDB	VEuPathDB	17 contigs removed: 12 of host sequence, 5 of P. falciparum sequence	pain2008_pkh,alvarezjarreta2024_veupathdb
 GRCh38.p14	Homo sapiens	GRCh38.p14	GCF_000001405.40 (GCA_000001405.29)	NCBI	NCBI RefSeq GCF_000001405.40-RS_2024_08	none	schneider2017_grch38
 T2T-CHM13v2.0	Homo sapiens	CHM13 (chrY: HG002)	GCF_009914755.1 (GCA_009914755.4)	NCBI	NCBI RefSeq GCF_009914755.1-RS_2024_08, without the added mitochondrion	GRCh38.p14 mitochondrion (NC_012920.1) added, the NCBI assembly has none	nurk2022_t2t_chm13,rhie2023_t2t_y
 Mycoplasma_orale	Mycoplasma orale	NCTC10112	LR214940.1	NCBI		only its k-mers are used, in kmer_sets/rnaseq	ncbi_lr214940

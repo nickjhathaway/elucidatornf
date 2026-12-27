@@ -1,0 +1,114 @@
+nextflow_pipeline {
+
+    name "wgs_preprocess_plasmodium"
+    script "../wgs_preprocess_plasmodium.nf"
+    tag 'wgs'
+    tag 'pipeline'
+
+    test("a stub run filters contaminants around both host passes") {
+
+        options "-stub"
+
+        when {
+            params {
+                input_fastq_dir         = "${projectDir}/tests/fixtures/fastq"
+                plasmodium_resource_dir = "${projectDir}/tests/fixtures/resource_dir_stub"
+                outdir                  = "${outputDir}"
+            }
+        }
+
+        then {
+            def ran = workflow.trace.tasks().collect { t -> t.name.tokenize(':').last() }
+            assertAll(
+                { assert workflow.success },
+                { assert ran.any { n -> n.startsWith('CONTAM_FILT_MAP_MINIMAP2') } },
+                { assert ran.any { n -> n.startsWith('HOST2_FILT_MAP_BWA') } },
+                { assert ran.any { n -> n.startsWith('CONTAM_FILT_MAP_BWA') } },
+                { assert path("${outputDir}/pf/samp_a.sorted.bam").exists() },
+                { assert path("${outputDir}/pf/samp_b.sorted.bam").exists() },
+                { assert path("${outputDir}/fastp_and_filter_info/pf/samp_a_final_summary.tsv.gz").exists() }
+            )
+        }
+    }
+
+    test("a library split over two lanes is merged into one sample") {
+
+        options "-stub"
+
+        when {
+            params {
+                input_fastq_dir              = "${projectDir}/tests/fixtures/fastq_lanes"
+                plasmodium_resource_dir      = "${projectDir}/tests/fixtures/resource_dir_stub"
+                outdir                       = "${outputDir}"
+                wgs_merge_same_sample_inputs = true
+            }
+        }
+
+        then {
+            def ran = workflow.trace.tasks().collect { t -> t.name.tokenize(':').last() }
+            assertAll(
+                { assert workflow.success },
+                // samp_c's two lanes are concatenated, samp_a's single pair goes straight to fastp
+                { assert ran.count { n -> n.startsWith('MERGE_SAMPLE_INPUT_PAIRS') } == 1 },
+                { assert ran.any { n -> n.contains('samp_c') && n.startsWith('MERGE_SAMPLE_INPUT_PAIRS') } },
+                { assert ran.count { n -> n.startsWith('FASTP_TRIM') } == 2 },
+                // named for the sample, not for either lane's files
+                { assert path("${outputDir}/pf/samp_c.sorted.bam").exists() },
+                { assert path("${outputDir}/pf/samp_a.sorted.bam").exists() },
+                { assert !path("${outputDir}/pf/samp_c_S1_L001.sorted.bam").exists() }
+            )
+        }
+    }
+
+    // the default: each lane keeps its own file-name key, which is why the merge flag exists
+    test("without merging the lanes of one library stay separate samples") {
+
+        options "-stub"
+
+        when {
+            params {
+                input_fastq_dir         = "${projectDir}/tests/fixtures/fastq_lanes"
+                plasmodium_resource_dir = "${projectDir}/tests/fixtures/resource_dir_stub"
+                outdir                  = "${outputDir}"
+            }
+        }
+
+        then {
+            def ran = workflow.trace.tasks().collect { t -> t.name.tokenize(':').last() }
+            assertAll(
+                { assert workflow.success },
+                { assert !ran.any { n -> n.startsWith('MERGE_SAMPLE_INPUT_PAIRS') } },
+                { assert ran.count { n -> n.startsWith('FASTP_TRIM') } == 3 },
+                { assert path("${outputDir}/pf/samp_c_S1_L001.sorted.bam").exists() },
+                { assert path("${outputDir}/pf/samp_c_S3_L002.sorted.bam").exists() },
+                { assert !path("${outputDir}/pf/samp_c.sorted.bam").exists() }
+            )
+        }
+    }
+
+    test("host2 and the contaminant filter can each be turned off") {
+
+        options "-stub"
+
+        when {
+            params {
+                input_fastq_dir         = "${projectDir}/tests/fixtures/fastq"
+                plasmodium_resource_dir = "${projectDir}/tests/fixtures/resource_dir_stub"
+                outdir                  = "${outputDir}"
+                wgs_host2_filter        = false
+                wgs_contam_filter       = false
+            }
+        }
+
+        then {
+            def ran = workflow.trace.tasks().collect { t -> t.name.tokenize(':').last() }
+            assertAll(
+                { assert workflow.success },
+                { assert ran.any { n -> n.startsWith('HOST1_FILT_MAP_BWA') } },
+                { assert !ran.any { n -> n.startsWith('HOST2_') || n.startsWith('CONTAM_') } },
+                { assert path("${outputDir}/pf/samp_a.sorted.bam").exists() }
+            )
+        }
+    }
+
+}

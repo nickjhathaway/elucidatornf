@@ -8,6 +8,11 @@ that day unless dated otherwise. Open points are in [What is still missing](#wha
 
 ## Why three packages and not one
 
+> Superseded on 2026-12-24 by [One tree, several archives](#one-tree-several-archives-2026-12-24):
+> the three are now subtrees of one root, and the reasoning below survives as the archive split
+> rather than as three directories. Kept because the constraints it records still hold.
+
+
 The three serve different work and different people, and the sizes are too far apart to bundle:
 
 | package | directory | about | who needs it |
@@ -27,7 +32,7 @@ belong to the core package's layout but are published with the WGS record (below
 ## The human genomes, and which record they come from
 
 Nick, 2026-12-21: the plain, unmasked human genomes are **published with the WGS record** and still
-unpack into `plasmodium_genome_refs_v1/host/`.
+unpack into the reference tree's `host/`.
 
 - A download of just the *Plasmodium* references then carries no human genome at all. That is the
   common case for amplicon work, and 2 GB of human genome is most of what made the core directory
@@ -43,7 +48,7 @@ amplification in primer design. Neither is required to call variants from amplic
 these are separate archives rather than part of the core zip.
 
 The 7.8 GB that `host/` takes in the built core directory is almost all **index**: the `.2bit` and
-blast database that `setup_genome_refs.sh` makes. Those were never in any archive — the human
+blast database that `setup_reference_tree.sh` makes. Those were never in any archive — the human
 archives hold `fasta`, `gff` and `md5`, about 1 GB each. Deleting `host/*.2bit` and
 `host/*_blastdb.*`, or running the setup with `-p`, shrinks the directory without changing what
 anyone downloads.
@@ -62,6 +67,115 @@ Changed in `build_resource_dir.sh` (the destination only: the build tree it copi
 and has to be rebuilt or moved: `manifest.tsv`, `md5sum.txt` and the two index archives all carry the
 path.
 
+## One tree, several archives (2026-12-24)
+
+The three packages became one directory. `plasmodium_genome_refs/`, `plasmodium_wgs_resources/` and
+`plasmodium_rnaseq_refs/` are now subtrees and siblings under a single root that both
+`--genome_ref_dir` and `--plasmodium_resource_dir` point at:
+
+```
+plasmodium_refs_v1/
+  manifest.tsv            the master: param<TAB>path<TAB>archive, paths relative to THIS directory
+  manifests/<archive>.tsv one per archive, the authority the master is generated from
+  checksums/<archive>.md5 one per archive, so a partial download checks only what it has
+  genomes/ info/ hmms/ kmer_sets/ genomes.tsv       the parasite references
+  host_filter_genomes/ contam_filter/               shared by the WGS and RNA-seq workflows
+  host/                                             the unmasked host genomes
+  host_residual_filter/                             built after download, in no archive
+  wgs_resources/          separation_genome/ species_kmer_db/ pf_vqsr_resources/ final_refs.tsv
+  rnaseq_resources/       host2, salmon, the single-cell reference
+  reference_setup/        the index builder, once instead of three times
+  setup_reference_tree.sh
+```
+
+**Why.** 20.4 GB of the 88 GB was literal duplication, every byte verified identical: host1 with its
+bwa and minimap2 indexes and the contaminant filter were shipped twice (20 GB), the six `final_refs/`
+FASTAs were the core package's `genomes/` (173 MB), and the RNA-seq package re-shipped the core HMMs
+and k-mer tables (252 MB). Nothing in the old layout could refer across packages, so the only way to
+use a file from another was to copy it. The tree is 66 GB.
+
+**The rule that makes it work: every manifest path is relative to the root**, never to the manifest's
+own directory. Where a file sits is then organisational, and sharing costs nothing -- the RNA-seq
+manifest names host1 where it lies rather than carrying a copy. It also means `genomes.tsv` can keep
+pointing at `host/GRCh38.p14.fasta` and read QC still resolves it, which is why `GenomeRefs` needed no
+change at all.
+
+**Downloads, not directories, are the unit.** Five archives fill the one tree, each a zip whose top
+directory is the root's own name, so unzipping any subset in one parent assembles it:
+
+| archive | contents | apparent size |
+|---|---|---|
+| `core` | genomes, GFFs, HMMs, k-mer sets, tables | **961 MB** |
+| `host_filter` | host1 + host2 + contaminants + masks + the GRCh38-only gap set | 38 GB |
+| `human` | unmasked GRCh38.p14 and T2T-CHM13v2.0 | 9.2 GB |
+| `wgs` | separation genome, species k-mer DB, VQSR, final-reference indexes | 1.4 GB |
+| `rnaseq` | host2 transcriptome, salmon index and gentrome, single-cell reference | 17 GB |
+
+Each also gets a `<archive>_indexes.zip` holding its bwa, minimap2 and salmon indexes, which
+`setup_reference_tree.sh` can build instead -- most of the bytes are index, so a download can skip
+them. Someone who wants only the parasite genomes, HMMs and k-mer sets now takes **472 MB, 961 MB
+unpacked, where the old core package was 11 GB**.
+
+**No two zips hold the same path.** Each carries only its own `manifests/<archive>.tsv` and
+`checksums/<archive>.md5`, and the README and setup script ride with `core` alone. The master
+`manifest.tsv` is not shipped at all -- `setup_reference_tree.sh` builds it from whichever
+`manifests/*.tsv` are present. Shipping it in every archive meant a second unzip asked to overwrite,
+and unzipping an older archive last would quietly replace a newer master with a shorter one; building
+it on the spot also means it describes exactly what was unpacked, so a core-only download lists its 15
+params and nothing it does not have.
+
+A param whose file is not in the tree is reported with the archive that carries it ("not in <root>;
+unpack the host_filter archive of the reference tree there"), rather than as a bare missing path.
+
+### Consequences worth knowing
+
+- `final_refs/` is gone. The six per-species references were the core archive's `genomes/`, byte for
+  byte, so `wgs_resources/final_refs.tsv` is now a *selection* -- which six of the twenty -- and their
+  bwa indexes land beside the FASTAs in `genomes/`, since bwa derives index names from the FASTA path.
+  That also retires the `pointer` row the old table used to link the two; the machinery is still in
+  `build_reference_indexes.py` for a tree split across filesystems, but no shipped row uses it.
+- `pf_genome.fasta.gz` is gone: it was the Pf3D7 genome with Ensembl deflines, and the joint quant
+  reads contig names only up to the first space (`modules/local/rnaseq_joint_quant/main.nf:46`), so
+  `genomes/Pf3D7.fasta` serves. There is no standalone Pf transcriptome and never was -- the Pf
+  transcripts are the host2 sequences not listed in its contigs file.
+- The RNA-seq workflows no longer look for files by expected names (`host1_genome.fasta`,
+  `hmm_<set>.txt`, `vsa_gene_sets.tsv`). Every input comes from a manifest row, so files keep the
+  descriptive names they were built with and swapping one is a manifest edit.
+- `setup_reference_tree.sh` and `setup_reference_tree.sh` are one `setup_reference_tree.sh`.
+- RNA-seq's `hmm_stevors.txt` was an older copy than the core package's; sharing forces one, and the
+  core copy wins.
+
+## Rebuilding a package, and the frozen source snapshot
+
+All three `build_*.sh` scripts copy files and verify each copy against its source's md5, so a rebuild either
+reproduces the package or fails. As of 2026-12-24 all three verify end to end: WGS 133 copies, core 116, RNA-seq 57.
+
+What they build *from* changed. The curated genomes -- the six final references, PvPAM, PvW1, the filter genomes,
+the separation genome and the contaminant filter -- are taken from `plasmodium_refs_sources/v1/`, a snapshot of the
+exact bytes the packages ship, rather than being re-derived. The curation ran across several passes whose inputs
+have since moved on, and `$SRC/curated/` is now a later generation that disagrees with what shipped in both
+directions (a rebuild from it drops 8 PkH contigs more, and keeps 16 Poc221 contigs fewer). Re-running the curation
+would produce a different, defensible reference set -- a v2, and a change to the data -- not v1. The tools are kept
+as the record of how (`host_contamination.py`, `reorient_organelles.py` with `origins.tsv`,
+`clean_separation_genome.py`); the snapshot is the record of what.
+
+The snapshot also carries the RNA-seq package's own inputs, which were built on arwen under a path njh does not
+mount. Before that, `build_rnaseq_refs.sh` could not run on njh at all.
+
+### What a rebuild changes about the published v1
+
+Rebuilding is not a no-op, because the scripts had moved ahead of the packages:
+
+- `host_genomes/` becomes `host_filter_genomes/`, the rename decided 2026-12-21 and noted above.
+- The WGS package gains `make_host_residual_genome.sh` and the core package gains `host_contamination.py`. Both
+  scripts copy these in; neither published package contains them, so the residual host filter that the WGS
+  manifest points at cannot be built by anyone who downloads v1 as published.
+- The RNA-seq package gains `genome_sources.tsv`, `.fai` entries for its three genomes (it checksums none today),
+  and the split index lists (`bwa_indexes.md5`, `minimap2_indexes.md5`, `salmon_index.md5`) in place of one
+  `md5sum.txt` covering everything; its salmon index moves to `salmon_index_2.8.0/` with a `salmon_index` symlink,
+  and its `hmm_stevors.txt` becomes the core package's copy rather than an older one.
+- Both packages lose a stray `manifest.tsv.bak_*` left by in-place patching.
+
 ## Order of operations
 
 1. **Download** the core record. Add the two human archives, from the WGS record, if you want read QC
@@ -78,14 +192,14 @@ path.
 
    ```bash
    assets/reference_setup/build_reference_indexes.py --plan \
-         plasmodium_genome_refs_v1 plasmodium_wgs_resources_v1 plasmodium_rnaseq_refs_v1
+         plasmodium_refs_v1
    ```
 
    `--plan` prints what it would build with per-artifact size, memory and time, says which artifacts
    this machine does not have the memory for and which archive to download instead, and exits. Drop
    `--plan` to build. Give the packages together and the six `final_refs/` genomes and their bwa
    indexes are linked into the core package instead of built twice. The per-package
-   `setup_genome_refs.sh` and `setup_resource_dir.sh` do the same for one package each and also check
+   `setup_reference_tree.sh` and `setup_reference_tree.sh` do the same for one package each and also check
    the md5s.
 5. **Point the workflows at the directories** — one flag per package, below.
 

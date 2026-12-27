@@ -49,6 +49,34 @@ seven gene models, every one a "hypothetical protein". Re-scanning the cleaned g
 `host_contamination.py scan --query genomes/*.fasta --host host/*.fasta <passage animals> --out-dir DIR`; the full
 screen, including the host assemblies and thresholds that were tried, is written up separately.
 
+### *P. falciparum* contigs removed from PkH
+
+Removed 2026-12-23, with their annotation records: `PKNH_00_v2_archived_contig_60`, `_80`, `_96`, `_101` and `_110`, 7,717 bp
+in all, which takes PkH from 152 contigs to 147. Each matches a *P. falciparum* strain end to end at 95-99.9% identity, on
+chromosome 10 (`_60`) or 13 (the rest). The other *P. knowlesi* assembly, Malayan Strain Pk1, has no close copy of any of
+them: at most about 76% identity, apart from a 100 bp piece of `_101`. Pf3D7 lacks these sequences too, so a comparison with
+Pf3D7 alone does not find them. One gene model went with them, `PKNH_0005800` (RTN1) on `_96`.
+
+*Checked:* the other 147 records are unchanged and in the same order, and no contig of PvP01, PvPAM, PvW1, PmUG01, Poc221 or
+Pow222 passes the same test (at least 30% of the contig in one match of 95% identity or better to a *P. falciparum* genome here).
+
+## Rebuilding, and the curated genomes
+
+`build_genome_refs.sh` copies every file and compares each copy with its source's md5, so a rebuild either
+reproduces the package or fails. Seven genomes -- PvP01, PvPAM, PvW1, PmUG01, Poc221, Pow222 and PkH -- and their
+GFFs come from a frozen snapshot, `plasmodium_refs_sources/v1/curated_genomes/`, rather than from
+`$PLASMODIUM`. They were curated with `host_contamination.py` (contaminated contigs dropped, short host inserts
+masked), had adapter sequence masked, and had their organelles re-oriented onto the Pf3D7 origin by
+`reorient_organelles.py`, which rewrites the annotation as well. That curation ran across several passes whose
+inputs have since moved on, so it is frozen rather than re-derived -- the WGS package's `PROVENANCE.md` §8 sets
+out why in full. Pf3D7 and the twelve other *P. falciparum* strains are unchanged and still come from
+`$PLASMODIUM`.
+
+Until 2026-12-24 only PvP01's and Pow222's **fasta** were redirected to the masked copies, and the GFF was always
+taken from `$PLASMODIUM`, so a masked genome shipped with an annotation built against the unmasked one. The
+re-oriented species were worse off: the organelle rotation moves every organelle feature, so their GFFs did not
+match their genomes at all. Both now come from the same place.
+
 ## Drug resistance positions
 
 `info/pf_drug_resistant_aaPositions.tsv` is a hand-kept list of *P. falciparum* amino acid positions associated with

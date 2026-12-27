@@ -70,8 +70,8 @@ The per-species genomes elsewhere sum depth across a species' assemblies instead
 assemblies a species has — it made the Pf mask 28.9 Mb against 2.3 Mb under the max rule. Masked in the end: T2T 2,424
 regions (2,684,400 bp), GRCh38 2,536 regions (2,813,074 bp), in `host_filter_genomes/masks/`.
 
-A host-filter genome is the six pan-genomes, then the twice-masked human, then *Mycoplasma orale* and *M. arginini*,
-in that order, with `_contig_labels.tsv` giving each contig's species. `<ref>_host_chroms.txt` lists the contigs
+A host-filter genome is the six pan-genomes, then the twice-masked human, then the GRCh38-only gap set of the next
+subsection, in that order (mycoplasma is in the reagent contaminant filter alone, so host counts are host only), with `_contig_labels.tsv` giving each contig's species. `<ref>_host_chroms.txt` lists the contigs
 the workflow removes reads from.
 
 **Why one genome for all six species:** per-species host genomes discard 5-17% of any species not in them as human, and
@@ -81,7 +81,7 @@ About 1,300 human pairs per million still land on parasite contigs, so a species
 
 The minimap2 indexes are built with `-x sr` (k21 w11), not plain `-d` (k15 w10), which cost about twice the CPU on Pf
 reads. Every bwa index was verified by mapping 20,000 random exact 150-mers back and requiring none unmapped and none
-imperfect — a silently corrupt bwa index once made bwa hang for 22 hours. `setup_resource_dir.sh` builds whatever
+imperfect — a silently corrupt bwa index once made bwa hang for 22 hours. `setup_reference_tree.sh` builds whatever
 indexes a download is missing.
 
 ## 2b. Host-contaminated contigs removed
@@ -100,6 +100,36 @@ The human mitochondrion `NC_012920.1` was also added to host1, unmasked, and to 
 has no mitochondrion, so host1 had never carried one. It is unmasked because the cross-mask of §2 had marked 3.1 kb of
 chrM as parasite-like solely on the strength of `PKNH_00_v2_archived_contig_40`, a macaque NUMT that is now gone; with it
 removed, no reference puts a single simulated read on chrM.
+
+### GRCh38-only human sequence appended to host1
+
+T2T-CHM13v2.0 is not a superset of GRCh38: sequence present in GRCh38 and absent from T2T escapes a T2T-only host
+filter entirely. Ten field samples' leftover contigs put a figure on it — 940 contigs and 37,519 reads in 8 of 10
+samples, up to 663 per million kept reads, matching a GRCh38 host contig with no T2T hit at any preset. The worst
+locus, chr3:191.5-191.6 Mb, accounted for 155 contigs across 8 samples; the rest are GRCh38 alt, patch and unplaced
+scaffolds and single loci on chr1, 2, 5, 7, 8, 10, 13, 15 and 21.
+
+The gap set closes it without reinstating the host2 pass. The max-cross-masked GRCh38 (query) was aligned to the
+**unmasked** T2T (target) with `minimap2 -c -x asm20 --secondary=no`; the target is unmasked so that deliberately
+masked parasite-like regions do not read as absent. Presence is counted per base from the `cg:Z:` CIGAR, over M/=/X
+operations only — a PAF record's qstart..qend spans gapped alignments, so GRCh38-only insertions inside an alignment
+block would otherwise count as present, which is exactly the sequence being sought. Unaligned runs of >=500 bp, split
+on N, gave 3,973 candidate regions totalling 14.5 Mb.
+
+Candidates then get the same parasite screen the rest of the package gets, per base rather than per region: 150 bp
+tiles (step 150) against all six final references with `minimap2 -x sr`, and any tile span aligning over >=100 bp at
+**>=90% identity** is masked to N before re-splitting at >=500 bp. The identity floor matters — most tile alignments
+land between 30% and 60% identity, which is noise, and an all-or-nothing rule discarded a 20 kb human region for one
+tile matching PkH at 51%. Masking removed 188,561 bp, 1.3% of the set. 1,394 of the 1,438 credible hits are to PvP01,
+911 of them to one 61 kb contig, `Transfer.PvP01_00_22.final`; only 279 bp of that contig is human-like, so it carries
+a short element shared with abundant GRCh38-only repeat sequence rather than being a contaminated contig.
+
+Result: 4,163 pieces, 14,217,303 bp, prefixed `GRCh38only_` and named for their GRCh38 coordinates, appended to host1,
+to the residual host filter and to the RNA-seq host1 (byte-identical to the WGS host1), labelled `host` and added to
+each removal list. Parasite cost, measured as reads whose best alignment the gap set takes from host1: 354 of 2,000,000
+Pf3D7 pairs, 0.02%. Mapping the control against the gap set in isolation instead reports 15.6%, which is an artifact of
+giving the reads nowhere better to go: the median such alignment scores AS 31, a ~31 bp local seed, and the pieces are
+ordinary-complexity sequence (AT 54-63%, 5-mer entropy 8.45-9.59).
 
 ## 3. Separation genome
 
@@ -123,10 +153,27 @@ are 98.6-98.8% identical, so many ovale mitochondrial pairs stay honestly ambigu
 
 ## 4. Reagent contaminant filter
 
-The separation genome, plus 25 reagent contaminant genomes (common sequencing-reagent bacteria, labelled `contam`) and
-the two mycoplasmas (`myco`); `contam_myco_chroms.txt` lists the 54 contigs whose pairs are removed. Parasite sequence
+The separation genome, plus 25 reagent contaminant genomes (common sequencing-reagent bacteria, labelled `contam`),
+ten staphylococcal genomes and five staphylococcal plasmids (also `contam`), and four mycoplasma genomes (`myco`):
+*M. orale* and two strains of *M. arginini*, HAZ145_1 and LGL1, and *M. equirhinis*;
+`contam_myco_chroms.txt` lists the 81 contigs whose pairs are removed. Parasite sequence
 is in it on purpose, so parasite reads have somewhere of their own to land. Simulated parasite reads, organelles
 included, mapped to no contaminant.
+
+*M. arginini* LGL1 and *M. equirhinis* were added 2026-12-23. After filtering with the first two genomes, the leftover reads
+of the PfKH01 and Pf3D7 public libraries still assembled into contigs of up to 6.5 kb that match these two at 98-99% and are
+missing from the others. No 150 bp piece of either (every 50 bp) matches parasite sequence over 100 bp or more. The host filter
+genomes' build tree and the species k-mer database still have only the first two.
+
+The **staphylococcal set was added 2026-12-24**: the RefSeq reference genome of *S. aureus*, *S. haemolyticus*,
+*S. hominis*, *S. capitis*, *S. warneri*, *S. saprophyticus*, *S. lugdunensis*, *S. pettenkoferi*, *S. caprae* and
+*Mammaliicoccus sciuri*, plus five small staphylococcal plasmids, 25 records and 25.8 Mb in all. The one
+*S. epidermidis* strain already in the filter was too far from the staphylococci in the data: in a 10-sample field
+batch the leftover reads of one sample assembled into contigs matching *S. haemolyticus* and *S. aureus* plasmids and
+chromosomes at 88-97%, which the filter did not catch. No 150 bp piece of the new sequence (every 150 bp, 171,686
+tiles) matches any parasite genome over 100 bp or more. On that sample the filter now takes 3,393 read pairs where it
+took 115, and on 2 million read pairs of the Pf3D7 public library it takes exactly as many as before (4,385), none of
+them on a new contig. The species k-mer database and the host filter genomes' build tree do not have these genomes.
 
 It is a separate step rather than part of the host genomes because adding 140 Mb of bacteria to the 3.3 Gb host genome
 took minimap2's memory from 11.8 GB to 19.9 GB: the host index sits at about 98.5% of the point where minimap2's hash
@@ -166,5 +213,46 @@ simulation (*P. malariae* −17%); cross-ovale signal stays at or below 0.3% gen
 ## 6. Final references
 
 `final_refs/` is the one assembly each species' reads are finally mapped to — Pf3D7, PvP01, PmUG01, Poc221, Pow222,
-PkH — as published, except that PvP01 and Pow222 have the adapter stretches masked (see `genome_sources.tsv`). These
-are whole assemblies, not pan-genomes: variant calls need coordinates that match the published annotation.
+PkH — the same files as in `plasmodium_genome_refs`, whose `PROVENANCE.md` lists what was masked or removed (adapter
+stretches, host-contaminated contigs, and five *P. falciparum* contigs in PkH). Coordinates are as published. These are whole assemblies, not pan-genomes: variant calls need coordinates that match the published annotation.
+
+## 8. How this package is rebuilt, and why its genomes are frozen
+
+`build_resource_dir.sh` copies every file and checks each copy against the md5 recorded beside its source, so a
+rebuild either reproduces the package or fails loudly. What it copies from changed on 2026-12-24.
+
+The filter genomes, the six final references and the separation genome are taken from a frozen snapshot,
+`plasmodium_refs_sources/v1/` (`$REFS`), holding the exact bytes this package ships. They are not re-derived,
+because they no longer can be: their curation ran across several passes -- the contamination scan and apply of
+§2b, the PkH contig removals, the adapter and telomere masking, the organelle re-orientation of §3, and the
+GRCh38-only gap set appended to host1 -- and the inputs to those passes have since moved on. `$SRC/curated/` is a
+later generation of the contamination curation than what shipped and disagrees in both directions: a rebuild from
+it drops 8 PkH contigs more than the shipped PkH and keeps 16 Poc221 contigs fewer. Re-running the curation gives
+a different, defensible set; it does not give v1. The tools that produced these files (`host_contamination.py`,
+`reorient_organelles.py` with its `origins.tsv`, `clean_separation_genome.py`) are kept as the record of how, and
+the snapshot is the record of what.
+
+The snapshot holds real copies, not hard links, so patching a file inside a built package cannot silently rewrite
+that file's own source. In-place patching of the built packages is what put the build tree a month behind in the
+first place.
+
+The RNA-seq package's own inputs (host2's transcriptome filter, the Pf genome, the single-cell reference and the
+salmon index) are frozen there too, under `rnaseq_sources/`. They were built on arwen, under a path njh does not
+mount, so without this `build_rnaseq_refs.sh` could not run here at all.
+
+## 7. *P. falciparum* known variants
+
+`pf_vqsr_resources/` is the cache that `bin/fetch_pf_crosses.sh` of `wgs_pf_variant_calling_workflow` makes, copied unchanged, so
+that script's `--verify` works on it too (`pf_vqsr_cache.sha256` is its list of checksums).
+
+| files | source | changes |
+|---|---|---|
+| `{3d7_hb3,hb3_dd2,7g8_gb4}.combined.final.vcf.gz`, their `.tbi`, `regions-20130225.onebased.txt` | *P. falciparum* Genetic Crosses 1.0, MalariaGEN, <https://doi.org/10.5281/zenodo.18760865>, CC BY 4.0 | none; they match the md5s Zenodo lists |
+| `{3d7_hb3,hb3_dd2,7g8_gb4}.pass.vcf.gz` | the files above | `bcftools view -f PASS`: 42,087, 36,461 and 34,471 variants |
+| `jacob2014_chip_sites.vcf.gz` | `ref/jacob2014_chip_sites.vcf` of <https://github.com/bguo068/snp_call_nf> (MIT, Bing Guo): the microarray SNPs of Jacob et al. 2014 on Pf3D7 v3 coordinates | compressed and indexed; 25,824 SNPs |
+
+Every reference allele in the seven VCFs matches `final_refs/Pf3D7.fasta` (`bcftools norm --check-ref w`), and all are on the 14
+chromosomes, none on the organelles.
+
+`regions-20130225.onebased.txt` is kept as published: its last chromosome 5 region ends at 1,343,577, 20 bp past the end of the
+chromosome. The variant calling workflow uses its own corrected copy of these regions, not this file.

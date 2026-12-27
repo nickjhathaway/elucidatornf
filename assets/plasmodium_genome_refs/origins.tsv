@@ -1,0 +1,15 @@
+genome	contig	organelle	rc	origin	basis
+PkH	PKNH_MIT_v2	mito	0	5957	matches the separation genome rotpad rotation 5956; 1 bp earlier than the alignment block start
+PkH	PKNH_API_v2	api	0	5292	block q5291-30638(+) -> pf t0
+PmUG01	PmUG01_MIT_v1	mito	0	5447	block q5447-5969(+) -> pf t1
+PmUG01	PmUG01_API_v1	api	0	4765	RPS4 start (alignment interpolation gave 4810; annotation is exact)
+Poc221	Poc221_MIT	mito	1	1	minus block q9-5973 -> pf t1; after RC the origin is position 1
+Poc221	Poc221_API	api	0	1	already at its rps4 (Poc221_API0005000, 1-624); asm20 did not align this 757 bp to Pf
+Pow222	Pow222_MIT	mito	1	1	minus block q9-5974 -> pf t1; after RC the origin is position 1
+Pow222	Pow222_API	api	0	8	block q7(+) -> pf t0
+PvP01	PvP01_MIT_v2	mito	0	1265	block q1265-5986(+) -> pf t1
+PvP01	PvP01_API_v2	api	0	90	block q89-15639(+) -> pf t0
+PvPAM	PvPAM_MIT	mito	0	2187	block q2187-5971(+) -> pf t1
+PvPAM	PvPAM_API	api	0	1027	block q1026-16575(+) -> pf t0
+PvW1	PvW1_MIT	mito	1	5480	minus block q0-514 -> pf t1; origin after RC
+PvW1	PvW1_API	api	1	24043	minus block q17-10484 -> pf t0; origin after RC

@@ -36,8 +36,9 @@ process WGS_BUILD_FINAL_SAMPLE_SUMMARY {
 
   # ---- filter pass counts from the combined totalReadCounts ----
   # columns: bam  condition  count  frac  total  filter
-  # The counts are reads, not pairs, despite the *Pairs condition names: the host
-  # passes' filteredPairs + keptPairs sum to fastp's after_filtering.total_reads.
+  # The counts are reads, not pairs, despite the *Pairs condition names. The host passes'
+  # filteredPairs + keptPairs sum to what entered the first of them: fastp's
+  # after_filtering.total_reads, less the contam_minimap2 pass's filteredPairs when it ran.
   # `filter` names the pass a row came from (host1_minimap2_filt, contam_bwa_filt, ...).
   # \$1 condition, \$2 pass-name pattern, \$3 'sum' for the read count or 'rows' for a row count
   select_rows () {
@@ -61,9 +62,9 @@ process WGS_BUILD_FINAL_SAMPLE_SUMMARY {
   fi
 
   # ---- contaminant filter counts ----
-  # The two passes (minimap2, then bwa on what minimap2 left unmapped) partition
-  # host_kept_pairs, so their keptPairs sum is the reads that entered the final
-  # mapping -- the right denominator for the final-BAM percentages below.
+  # minimap2 runs before the host passes, bwa after them on what the last one kept. So the reads
+  # left after all of them, the denominator for the final-BAM percentages below, are the host
+  # passes' kept reads less what bwa removed.
   contam_rows=\$(select_rows keptPairs '^contam' rows)
   contam_filtered_reads="NA"
   contam_kept_reads="NA"
@@ -71,9 +72,9 @@ process WGS_BUILD_FINAL_SAMPLE_SUMMARY {
   final_denominator="\$host_kept_pairs"
   if [ "\$contam_rows" -gt 0 ]; then
     contam_filtered_reads=\$(select_rows filteredPairs '^contam' sum)
-    contam_kept_reads=\$(select_rows keptPairs '^contam' sum)
-    if [ "\$host_kept_pairs" -gt 0 ]; then
-      contam_filtered_pct=\$(awk -v a="\$contam_filtered_reads" -v b="\$host_kept_pairs" 'BEGIN{printf "%.4f", (100.0*a)/b}')
+    contam_kept_reads=\$(( host_kept_pairs - \$(select_rows filteredPairs '^contam_bwa' sum) ))
+    if [ "\$after_reads" -gt 0 ]; then
+      contam_filtered_pct=\$(awk -v a="\$contam_filtered_reads" -v b="\$after_reads" 'BEGIN{printf "%.4f", (100.0*a)/b}')
     fi
     final_denominator="\$contam_kept_reads"
   fi
@@ -107,7 +108,7 @@ process WGS_BUILD_FINAL_SAMPLE_SUMMARY {
 
   # ---- write summary ----
   {
-    printf "sample_id\\tfastp_before_reads\\tfastp_after_reads\\tfastp_lost_reads\\thost_filtered_pairs\\thost_filtered_pct_of_fastp_after\\thost_kept_pairs\\thost_kept_pct_of_fastp_after\\tcontam_filtered_reads\\tcontam_filtered_pct_of_host_kept\\tcontam_kept_reads\\tresidual_host_filtered_reads\\tresidual_host_filtered_pct_of_input\\tresidual_host_kept_reads\\tfinal_bam_primary_mapped_reads\\tfinal_bam_primary_mapped_pct\\tfinal_bam_properly_paired_mapped_reads\\tfinal_bam_properly_paired_mapped_pct\\n"
+    printf "sample_id\\tfastp_before_reads\\tfastp_after_reads\\tfastp_lost_reads\\thost_filtered_pairs\\thost_filtered_pct_of_fastp_after\\thost_kept_pairs\\thost_kept_pct_of_fastp_after\\tcontam_filtered_reads\\tcontam_filtered_pct_of_fastp_after\\tcontam_kept_reads\\tresidual_host_filtered_reads\\tresidual_host_filtered_pct_of_input\\tresidual_host_kept_reads\\tfinal_bam_primary_mapped_reads\\tfinal_bam_primary_mapped_pct\\tfinal_bam_properly_paired_mapped_reads\\tfinal_bam_properly_paired_mapped_pct\\n"
     printf "%s\\t%d\\t%d\\t%d\\t%d\\t%s\\t%d\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%d\\t%s\\t%d\\t%s\\n" \\
       "${sample_id}" "\$before_reads" "\$after_reads" "\$fastp_lost" \\
       "\$host_filtered_pairs" "\$host_filtered_pct" "\$host_kept_pairs" "\$host_kept_pct" \\

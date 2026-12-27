@@ -6,10 +6,11 @@ class PlasmodiumResources {
 * Reference files of the Plasmodium species workflows, from one packaged directory
 * (--plasmodium_resource_dir) and/or their individual flags.
 *
-* The directory's manifest.tsv (param<TAB>path, paths relative to the directory) says which file
-* each param gets. An individual flag overrides it. A genome and its contig list go together, so
-* giving either one by flag takes neither from the directory.
-* Built by assets/plasmodium_wgs_resources/build_resource_dir.sh.
+* --plasmodium_resource_dir is the root of the reference tree: one directory that several archives
+* populate, whose master manifest.tsv (param<TAB>path<TAB>archive, paths relative to the root) says
+* which file each param gets. An individual flag overrides it. A genome and its contig list go
+* together, so giving either one by flag takes neither from the directory.
+* Built by assets/plasmodium_wgs_resources/build_wgs_resources.sh; see ResourceManifest.
 */
 
   static final List<List<String>> GROUPS = [
@@ -33,19 +34,12 @@ class PlasmodiumResources {
     if( !params.plasmodium_resource_dir ) return [files: files, errors: []]
 
     def dir = toPath(params.plasmodium_resource_dir.toString()) as Path
-    def manifest = dir.resolve('manifest.tsv')
-    if( !Files.isRegularFile(manifest) )
-      return [files: files, errors: ["${dir} has no manifest.tsv".toString()]]
-
-    def packaged = [:]
-    def errors = []
-    manifest.readLines().each { line ->
-      if( !line.trim() || line.startsWith('#') || line.startsWith('param\t') ) return
-      def cols = line.split('\t')
-      if( cols.size() != 2 ) errors << "${manifest}: expected param<TAB>path, got '${line}'".toString()
-      else if( !files.containsKey(cols[0]) ) errors << "${manifest}: unknown param ${cols[0]}".toString()
-      else packaged[cols[0]] = dir.resolve(cols[1].trim()).toString()
-    }
+    def read = ResourceManifest.read(dir, GROUPS.flatten())
+    def errors = read.errors as List
+    def packaged = read.paths
+    // the params this run will take from the tree, so an archive nobody unpacked is named as such
+    def wanted = read.rows.findAll { param, _ -> files.containsKey(param) }
+    errors.addAll(ResourceManifest.missing(dir, wanted))
     errors.addAll(missingFiles(dir))
     GROUPS.each { group ->
       if( group.every { name -> files[name] == null } ) group.each { name -> files[name] = packaged[name] }
@@ -53,11 +47,19 @@ class PlasmodiumResources {
     return [files: files, errors: errors]
   }
 
-  /** Files listed in the directory's md5sum.txt (indexes included) that are missing or empty. */
+  /**
+  * Files listed in the tree's per-archive checksum lists (indexes included) that are missing or empty.
+  * The manifest names the inputs a workflow asks for; these lists cover everything an archive carries,
+  * the bwa and minimap2 indexes among them, which no param names but every mapping step needs.
+  * An archive that was never unpacked has no list, so it is not reported here -- ResourceManifest.missing
+  * reports that, against the params the run actually wants.
+  */
   static List<String> missingFiles(Path dir) {
-    def sums = dir.resolve('md5sum.txt')
-    if( !Files.isRegularFile(sums) ) return ["${dir} has no md5sum.txt".toString()]
-    def missing = sums.readLines()
+    def lists = dir.resolve('checksums')
+    if( !Files.isDirectory(lists) ) return ["${dir} has no checksums/ directory".toString()]
+    def missing = Files.list(lists).toList()
+      .findAll { f -> f.fileName.toString().endsWith('.md5') }
+      .collectMany { f -> f.readLines() }
       .findAll { line -> line.trim() }
       .collect { line -> line.split(/\s+/, 2)[1] }
       .findAll { name ->
@@ -67,7 +69,7 @@ class PlasmodiumResources {
     def (indexes, others) = missing.split { name -> name ==~ /.*\.(bwt|sa|pac|amb|ann|mmi)/ }
     def errors = others.collect { name -> "${dir}: ${name} is missing or empty".toString() }
     if( indexes )
-      errors << "${dir}: ${indexes.size()} bwa/minimap2 index files are missing or empty (${indexes[0]}, ...), build them with ${dir}/setup_resource_dir.sh".toString()
+      errors << "${dir}: ${indexes.size()} bwa/minimap2 index files are missing or empty (${indexes[0]}, ...), build them with ${dir}/reference_setup/build_reference_indexes.py".toString()
     return errors
   }
 

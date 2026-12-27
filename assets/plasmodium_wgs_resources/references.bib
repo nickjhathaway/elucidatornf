@@ -1,5 +1,5 @@
 % Sources of the genomes in this package, and the programs used to build it. genome_sources.tsv says which
-% genome each entry is for. Entries come from Crossref by DOI, or from the NCBI record when there is no paper.
+% genome each entry is for. Entries come from Crossref or PubMed by DOI, or from the NCBI record when there is no paper.
 
 % Plasmodium genomes
 
@@ -172,6 +172,24 @@
   howpublished = {GenBank LR214940.1},
   url     = {https://www.ncbi.nlm.nih.gov/nuccore/LR214940.1},
   note    = {BioProject PRJEB6403; no publication named in the record}
+}
+
+@misc{ncbi_cp165990,
+  author  = {Spergser, J.},
+  title   = {{Complete genome sequence of Mycoplasma arginini LGL1}},
+  year    = {2024},
+  howpublished = {GenBank CP165990.1},
+  url     = {https://www.ncbi.nlm.nih.gov/nuccore/CP165990.1},
+  note    = {BioProject PRJNA1144102; the record lists it as unpublished}
+}
+
+@misc{ncbi_ap027305,
+  author  = {Kinoshita, Y. and Niwa, H. and Uchida-Fujii, E.},
+  title   = {{Complete genome sequence of Mycoplasma equirhinis strain Myco-7}},
+  year    = {2023},
+  howpublished = {GenBank AP027305.1},
+  url     = {https://www.ncbi.nlm.nih.gov/nuccore/AP027305.1},
+  note    = {BioProject PRJDB15103; the record lists it as unpublished}
 }
 
 % Reagent contaminant bacteria
@@ -484,3 +502,170 @@
   year    = {2018},
   doi     = {10.1093/bioinformatics/btx699},
 }
+
+% Known P. falciparum variants (pf_vqsr_resources)
+
+@article{miles2016_pf_crosses,
+  author  = {Miles, Alistair and Iqbal, Zamin and Vauterin, Paul and Pearson, Richard and Campino, Susana and Theron, Michel and Gould, Kelda and Mead, Daniel and Drury, Eleanor and O'Brien, John and Ruano Rubio, Valentin and MacInnis, Bronwyn and Mwangi, Jonathan and Samarakoon, Upeka and Ranford-Cartwright, Lisa and Ferdig, Michael and Hayton, Karen and Su, Xin-Zhuan and Wellems, Thomas and Rayner, Julian and McVean, Gil and Kwiatkowski, Dominic},
+  title   = {{Indels, structural variation, and recombination drive genomic diversity in Plasmodium falciparum}},
+  journal = {Genome Research},
+  volume  = {26},
+  number  = {9},
+  pages   = {1288--1299},
+  year    = {2016},
+  doi     = {10.1101/gr.203711.115},
+}
+
+@misc{malariagen_pf_crosses,
+  author       = {{The Plasmodium falciparum Genetic Crosses project}},
+  title        = {{Plasmodium falciparum Genetic Crosses 1.0 data release}},
+  howpublished = {MalariaGEN, Zenodo},
+  year         = {2015},
+  doi          = {10.5281/zenodo.18760865},
+}
+
+@article{jacob2014_pf_microarray,
+  author  = {Jacob, Christopher G. and Tan, John C. and Miller, Becky A. and Tan, Asako and Takala-Harrison, Shannon and Ferdig, Michael T. and Plowe, Christopher V.},
+  title   = {{A microarray platform and novel SNP calling algorithm to evaluate Plasmodium falciparum field samples of low DNA quantity}},
+  journal = {BMC Genomics},
+  volume  = {15},
+  number  = {1},
+  pages   = {719},
+  year    = {2014},
+  doi     = {10.1186/1471-2164-15-719},
+}
+@misc{ncbi_gcf_000013425,
+  author  = {{University of Oklahoma Health Sciences Center}},
+  title   = {{Staphylococcus aureus subsp. aureus strain NCTC 8325 genome assembly}},
+  year    = {2006},
+  howpublished = {NCBI RefSeq GCF_000013425.1},
+  url     = {https://www.ncbi.nlm.nih.gov/datasets/genome/GCF_000013425.1/},
+  note    = {BioProject PRJNA237}
+}
+
+@misc{ncbi_gcf_040739365,
+  author  = {{Imperial College London}},
+  title   = {{Staphylococcus capitis subsp. urealyticus strain DSM 6717 genome assembly}},
+  year    = {2024},
+  howpublished = {NCBI RefSeq GCF_040739365.1},
+  url     = {https://www.ncbi.nlm.nih.gov/datasets/genome/GCF_040739365.1/},
+  note    = {BioProject PRJNA1032276}
+}
+
+@misc{ncbi_gcf_003966625,
+  author  = {{Division of Bacteriology, Department of Infection and Immunity, School of Medicine, Jichi Medical University}},
+  title   = {{Staphylococcus caprae strain JMUB898 genome assembly}},
+  year    = {2018},
+  howpublished = {NCBI RefSeq GCF_003966625.1},
+  url     = {https://www.ncbi.nlm.nih.gov/datasets/genome/GCF_003966625.1/},
+  note    = {BioProject PRJDB6943}
+}
+
+@misc{ncbi_gcf_006094395,
+  author  = {{Zhejiang Tianke High Technology Development Co.Ltd}},
+  title   = {{Staphylococcus haemolyticus strain ATCC 29970 genome assembly}},
+  year    = {2019},
+  howpublished = {NCBI RefSeq GCF_006094395.1},
+  url     = {https://www.ncbi.nlm.nih.gov/datasets/genome/GCF_006094395.1/},
+  note    = {BioProject PRJNA515391}
+}
+
+@misc{ncbi_gcf_003812505,
+  author  = {{US Food and Drug Administration}},
+  title   = {{Staphylococcus hominis strain FDAARGOS_575 genome assembly}},
+  year    = {2018},
+  howpublished = {NCBI RefSeq GCF_003812505.1},
+  url     = {https://www.ncbi.nlm.nih.gov/datasets/genome/GCF_003812505.1/},
+  note    = {BioProject PRJNA231221}
+}
+
+@misc{ncbi_gcf_001558775,
+  author  = {{University of Maryland School of Medicine Institute for Genome Sciences}},
+  title   = {{Staphylococcus lugdunensis strain FDAARGOS_141 genome assembly}},
+  year    = {2016},
+  howpublished = {NCBI RefSeq GCF_001558775.1},
+  url     = {https://www.ncbi.nlm.nih.gov/datasets/genome/GCF_001558775.1/},
+  note    = {BioProject PRJNA231221}
+}
+
+@misc{ncbi_gcf_016127935,
+  author  = {{US Food and Drug Administration}},
+  title   = {{Staphylococcus pettenkoferi strain FDAARGOS_1071 genome assembly}},
+  year    = {2020},
+  howpublished = {NCBI RefSeq GCF_016127935.1},
+  url     = {https://www.ncbi.nlm.nih.gov/datasets/genome/GCF_016127935.1/},
+  note    = {BioProject PRJNA231221}
+}
+
+@misc{ncbi_gcf_000010125,
+  author  = {{Kitasato Institute for Life Sciences, Japan}},
+  title   = {{Staphylococcus saprophyticus subsp. saprophyticus strain ATCC 15305 genome assembly}},
+  year    = {2005},
+  howpublished = {NCBI RefSeq GCF_000010125.1},
+  url     = {https://www.ncbi.nlm.nih.gov/datasets/genome/GCF_000010125.1/},
+  note    = {BioProject PRJNA15596}
+}
+
+@misc{ncbi_gcf_003571725,
+  author  = {{Institute of Microbiology, Belarus National Academy of Sciences}},
+  title   = {{Staphylococcus warneri strain 22.1 genome assembly}},
+  year    = {2018},
+  howpublished = {NCBI RefSeq GCF_003571725.1},
+  url     = {https://www.ncbi.nlm.nih.gov/datasets/genome/GCF_003571725.1/},
+  note    = {BioProject PRJNA489795}
+}
+
+@misc{ncbi_gcf_900474615,
+  author  = {{SC}},
+  title   = {{Mammaliicoccus sciuri strain NCTC 12103 genome assembly}},
+  year    = {2018},
+  howpublished = {NCBI RefSeq GCF_900474615.1},
+  url     = {https://www.ncbi.nlm.nih.gov/datasets/genome/GCF_900474615.1/},
+  note    = {BioProject PRJEB6403; submitter recorded only as 'SC'}
+}
+
+@misc{ncbi_ap028328,
+  author  = {Hisatsune, J., Komatsuzawa, H. and Sugai, M.},
+  title   = {{Staphylococcus epidermidis KSE124-2 plasmid pKSE124-2-6, complete sequence}},
+  year    = {2024},
+  howpublished = {GenBank AP028328.1},
+  url     = {https://www.ncbi.nlm.nih.gov/nuccore/AP028328.1},
+  note    = {the record lists it as unpublished}
+}
+
+@misc{ncbi_cp085312,
+  author  = {Lee, G. Y., Yang, S.-J. and Lee, S. I.},
+  title   = {{Staphylococcus aureus strain KSESXI-2 plasmid pJS1E-122_2, complete sequence}},
+  year    = {2025},
+  howpublished = {GenBank CP085312.1},
+  url     = {https://www.ncbi.nlm.nih.gov/nuccore/CP085312.1},
+  note    = {the record lists it as unpublished}
+}
+
+@misc{ncbi_cp123985,
+  author  = {Liu, Z., Li, X., Zhang, Q. and Zhang, T.},
+  title   = {{Staphylococcus haemolyticus strain SH9361 plasmid pSH9361-2, complete sequence}},
+  year    = {2023},
+  howpublished = {GenBank CP123985.1},
+  url     = {https://www.ncbi.nlm.nih.gov/nuccore/CP123985.1},
+  note    = {the record lists it as unpublished}
+}
+
+@misc{ncbi_cp129364,
+  author  = {Lee, G. Y. and Yang, S.-J.},
+  title   = {{Staphylococcus haemolyticus strain CCSH-121 plasmid pCCSH121-2, complete sequence}},
+  year    = {2023},
+  howpublished = {GenBank CP129364.1},
+  url     = {https://www.ncbi.nlm.nih.gov/nuccore/CP129364.1},
+  note    = {the record lists it as unpublished}
+}
+
+@misc{ncbi_gq900461,
+  author  = {Summers, A. O., Shearer, J. and Wireman, J.},
+  title   = {{Staphylococcus sp. SK85 plasmid SAP_108D, complete sequence}},
+  year    = {2009},
+  howpublished = {GenBank GQ900461.1},
+  url     = {https://www.ncbi.nlm.nih.gov/nuccore/GQ900461.1},
+  note    = {the record lists it as unpublished}
+}
+

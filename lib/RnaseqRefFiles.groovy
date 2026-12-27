@@ -7,69 +7,58 @@ class RnaseqRefFiles {
 * Reference inputs of rnaseq_process_pf.nf, resolved from --rnaseq_ref_files_dir and/or
 * their individual flags, then sanity checked before anything runs.
 *
-* Each input comes from its own flag when that is set, otherwise from the expected name
-* under --rnaseq_ref_files_dir, so one file can be swapped without changing the directory.
+* Each input comes from its own flag when that is set, otherwise from the row the reference tree's
+* manifest gives it. Nothing is found by a name this class expects: the files keep the descriptive
+* names they were built with, the manifest says which is which, and swapping one for another is a
+* manifest edit. --rnaseq_ref_files_dir is the tree's root, the same directory the WGS workflows get
+* as --plasmodium_resource_dir, so the inputs RNA-seq shares with them -- host1, the contaminant
+* filter, the HMMs, the Pf genome -- are named where they lie rather than copied.
 */
 
-  // param name -> expected name under --rnaseq_ref_files_dir
-  static final Map<String, String> EXPECTED = [
-    rnaseq_host1_filter_genome_fasta_fnp : 'host1_genome.fasta',
-    rnaseq_host1_filter_contigs_fnp      : 'host1_remove_contigs.txt',
-    rnaseq_host2_filter_genome_fasta_fnp : 'host2_genome.fasta',
-    rnaseq_host2_filter_contigs_fnp      : 'host2_remove_contigs.txt',
-    rnaseq_salmon_index                  : 'salmon_index',
-    single_cell_seurat_r_object_fnp      : 'single_cell_seurat.rds',
-    rnaseq_kmer_filter_table_fnp         : 'kmer_filter_table.tsv.gz',
-    rnaseq_kmer_sort_table_fnp           : 'kmer_sort_table.tsv.gz',
+  // the inputs every run needs
+  static final List<String> REQUIRED = [
+    'rnaseq_host1_filter_genome_fasta_fnp',
+    'rnaseq_host1_filter_contigs_fnp',
+    'rnaseq_host2_filter_genome_fasta_fnp',
+    'rnaseq_host2_filter_contigs_fnp',
+    'rnaseq_salmon_index',
+    'single_cell_seurat_r_object_fnp',
+    'rnaseq_kmer_filter_table_fnp',
+    'rnaseq_kmer_sort_table_fnp',
   ]
 
   static final List<String> BWA_INDEX_EXTENSIONS = ['amb', 'ann', 'bwt', 'pac', 'sa']
 
-  // what the salmon index is rebuilt from when the salmon here cannot read the one that was given:
-  // param -> expected name under --rnaseq_ref_files_dir. Optional, like the joint quant inputs.
-  static final Map<String, String> SALMON_BUILD_EXPECTED = [
-    rnaseq_salmon_gentrome_fnp : 'salmon_build/gentrome_dual.fa.gz',
-    rnaseq_salmon_decoys_fnp   : 'salmon_build/decoys_dual.txt',
-  ]
+  // what the salmon index is rebuilt from when the salmon here cannot read the one that was given.
+  // Optional, like the joint quant inputs.
+  static final List<String> SALMON_BUILD = ['rnaseq_salmon_gentrome_fnp', 'rnaseq_salmon_decoys_fnp']
 
-  // joint quant inputs: param -> expected name under --rnaseq_ref_files_dir (plain or .gz).
-  // Only needed when the joint quant runs; pf_transcripts falls back to the host2 FASTA.
-  static final Map<String, String> JOINT_QUANT_EXPECTED = [
-    rnaseq_pf_genome_fnp      : 'pf_genome.fasta',
-    rnaseq_pf_transcripts_fnp : 'pf_transcripts.fasta',
-  ]
+  // joint quant inputs. Only needed when the joint quant runs; pf_transcripts falls back to the host2 FASTA,
+  // and pf_genome is the tree's own genomes/Pf3D7.fasta, which the quant reads the names of up to the first
+  // space -- so no second copy of it is packaged.
+  static final List<String> JOINT_QUANT = ['rnaseq_pf_genome_fnp', 'rnaseq_pf_transcripts_fnp']
 
-  // contaminant filter inputs: param -> expected name under --rnaseq_ref_files_dir. Only needed when that
-  // filter runs. The WGS resource package's contam_filter/ holds a genome that serves here unchanged, so
-  // these flags are usually pointed straight at it rather than the file being copied into the RNA-seq package.
-  static final Map<String, String> CONTAM_EXPECTED = [
-    rnaseq_contam_filter_genome_fasta_fnp : 'contam_filter_genome.fasta',
-    rnaseq_contam_filter_contigs_fnp      : 'contam_filter_contigs.txt',
-  ]
+  // contaminant filter inputs, needed only when that filter runs. The genome is the tree's own
+  // contam_filter/, the same file the WGS workflows use: one tree, so the manifest names it where it lies.
+  static final List<String> CONTAM = ['rnaseq_contam_filter_genome_fasta_fnp', 'rnaseq_contam_filter_contigs_fnp']
 
   /**
-  * param -> path from the directory's manifest.tsv (param<TAB>path, relative to the directory), the way the WGS
-  * resource package does it: the files keep whatever descriptive names they were built with and the manifest says
-  * which is which, instead of each having to be renamed to a fixed name like host1_genome.fasta. A directory
-  * without a manifest falls back to the expected names above, so packages built before this still resolve.
-  * Returns [paths: param -> relative path, errors: [...]].
+  * param -> the file the reference tree's master manifest gives it, resolved against the tree's root.
+  *
+  * The manifest is the only way a packaged file is found: nothing here looks for a name it expects, so the
+  * files keep the descriptive names they were built with (allPfPvPmPocPowPk_maxcrossmasked-T2T-CHM13v2.0.fasta,
+  * not host1_genome.fasta) and swapping one for another is a manifest edit rather than a rename. It also means
+  * the RNA-seq inputs can be named where they lie in a shared tree -- host1, the contaminant filter, the HMMs
+  * and the Pf genome are the same files the WGS workflows use, not copies.
+  * Returns [paths: param -> Path, errors: [...]].
   */
   static Map readManifest(Path refDir) {
     if( refDir == null || !Files.isDirectory(refDir) ) return [paths: [:], errors: []]
-    def manifest = refDir.resolve('manifest.tsv')
-    if( !Files.isRegularFile(manifest) ) return [paths: [:], errors: []]
-    def known = (EXPECTED.keySet() + SALMON_BUILD_EXPECTED.keySet() + JOINT_QUANT_EXPECTED.keySet() +
-                 CONTAM_EXPECTED.keySet()) as Set
+    if( !Files.isRegularFile(refDir.resolve(ResourceManifest.MANIFEST)) ) return [paths: [:], errors: []]
+    def read = ResourceManifest.read(refDir, ResourceManifest.PARAMS.keySet())
     def paths = [:]
-    def errors = []
-    manifest.readLines().each { line ->
-      if( !line.trim() || line.startsWith('#') || line.startsWith('param\t') ) return
-      def cols = line.split('\t')
-      if( cols.size() != 2 ) errors << "${manifest}: expected param<TAB>path, got '${line}'".toString()
-      else if( !known.contains(cols[0]) ) errors << "${manifest}: unknown param ${cols[0]}".toString()
-      else paths[cols[0]] = cols[1].trim()
-    }
-    return [paths: paths, errors: errors]
+    read.paths.each { param, path -> paths[param] = refDir.resolve(read.rows[param]) }
+    return [paths: paths, errors: read.errors]
   }
 
   /**
@@ -96,19 +85,21 @@ class RnaseqRefFiles {
     def manifest = readManifest(refDir as Path)
     errors.addAll(manifest.errors)
 
-    EXPECTED.each { param, expectedName ->
+    REQUIRED.each { param ->
       def flagValue = params[param]
       if( flagValue ) {
         files[param] = toPath(flagValue.toString())
         sources[param] = "--${param}"
       }
+      else if( manifest.paths[param] ) {
+        files[param] = manifest.paths[param]
+        sources[param] = "--rnaseq_ref_files_dir (${refDir.relativize(manifest.paths[param] as Path)})"
+      }
       else if( refDir != null ) {
-        def named = manifest.paths[param] ?: expectedName
-        files[param] = refDir.resolve(named)
-        sources[param] = "--rnaseq_ref_files_dir (${named})"
+        errors << "${refDir} has no ${param} row in its ${ResourceManifest.MANIFEST}: add one, or give --${param}".toString()
       }
       else {
-        errors << "no ${expectedName} given: set --rnaseq_ref_files_dir or --${param}"
+        errors << "no ${param} given: set --rnaseq_ref_files_dir or --${param}".toString()
       }
     }
     return [files: files, sources: sources, errors: errors]
@@ -128,24 +119,21 @@ class RnaseqRefFiles {
     def refDir = params.rnaseq_ref_files_dir ? toPath(params.rnaseq_ref_files_dir.toString()) as Path : null
 
     def manifest = readManifest(refDir)
-    SALMON_BUILD_EXPECTED.each { param, expectedName ->
+    SALMON_BUILD.each { param ->
       if( params[param] ) {
         files[param] = toPath(params[param].toString())
         sources[param] = "--${param}"
       }
-      else if( refDir != null ) {
-        def candidate = refDir.resolve(manifest.paths[param] ?: expectedName)
-        if( Files.isRegularFile(candidate) ) {
-          files[param] = candidate
-          sources[param] = "--rnaseq_ref_files_dir (${expectedName})"
-        }
+      else if( manifest.paths[param] && Files.isRegularFile(manifest.paths[param] as Path) ) {
+        files[param] = manifest.paths[param]
+        sources[param] = "--rnaseq_ref_files_dir (${refDir.relativize(manifest.paths[param] as Path)})"
       }
     }
 
-    def missing = SALMON_BUILD_EXPECTED.keySet().findAll { param -> !files[param] }
-    if( wanted && !missing.isEmpty() && missing.size() < SALMON_BUILD_EXPECTED.size() )
-      errors << ("the salmon index can only be rebuilt from both of " + SALMON_BUILD_EXPECTED.values().join(' and ') +
-                 "; missing: " + missing.collect { param -> SALMON_BUILD_EXPECTED[param] }.join(', ')).toString()
+    def missing = SALMON_BUILD.findAll { param -> !files[param] }
+    if( wanted && !missing.isEmpty() && missing.size() < SALMON_BUILD.size() )
+      errors << ("the salmon index can only be rebuilt from both the gentrome and the decoy list; missing: " +
+                 missing.join(', ')).toString()
     files.each { param, f ->
       if( !Files.isRegularFile(f) ) errors << "${param} does not exist: ${f}".toString()
       else if( Files.size(f) == 0 ) errors << "${param} is empty: ${f}".toString()
@@ -159,8 +147,8 @@ class RnaseqRefFiles {
     if( !params.rnaseq_salmon_index_rebuild.toString().toBoolean() )
       return '  salmon index rebuild: off (--rnaseq_salmon_index_rebuild false)'
     if( !build.enabled )
-      return '  salmon index rebuild: not possible, no salmon_build/gentrome_dual.fa.gz and decoys_dual.txt'
-    def lines = SALMON_BUILD_EXPECTED.keySet().collect { param ->
+      return '  salmon index rebuild: not possible, the tree has no gentrome and decoy list'
+    def lines = SALMON_BUILD.collect { param ->
       "  ${param}: ${build.files[param]}  [${build.sources[param]}]".toString()
     }
     lines.add(0, '  salmon index rebuild: on, if this salmon cannot read the index given')
@@ -170,9 +158,9 @@ class RnaseqRefFiles {
   /**
   * Inputs of the joint quant of the PathWeaver contigs, which runs when --rnaseq_joint_quant is on and
   * there are PathWeaver sets. Returns [enabled, files: param -> Path, sources, hmms: set -> Path, errors].
-  * HMMs come from --rnaseq_joint_quant_hmms ('<set>:<file>,...'), otherwise hmm_<set>.txt[.gz] in the
-  * reference directory for each set that has one; sets without an HMM get no domains. The gene sets come
-  * from their flag, else vsa_gene_sets.tsv[.gz] in the reference directory, else the pipeline default.
+  * HMMs come from --rnaseq_joint_quant_hmms ('<set>:<file>,...'), otherwise the manifest's hmm_<set> row
+  * for each set that has one; sets without one get no domains. The gene sets come from their flag, else
+  * the manifest's rnaseq_joint_quant_gene_sets_fnp row, else the pipeline default.
   */
   static Map resolveJointQuant(Map params, List<String> sets, String defaultGeneSets, Closure toPath) {
     def files = [:]
@@ -184,36 +172,30 @@ class RnaseqRefFiles {
 
     def refDir = params.rnaseq_ref_files_dir ? toPath(params.rnaseq_ref_files_dir.toString()) as Path : null
     def manifest = readManifest(refDir)
-    def inRefDir = { String name ->
-      if( refDir == null || !Files.isDirectory(refDir) ) return null
-      return [name, "${name}.gz"].collect { n -> refDir.resolve(n) }.find { f -> Files.isRegularFile(f) }
-    }
-    JOINT_QUANT_EXPECTED.each { param, expectedName ->
+    JOINT_QUANT.each { param ->
       if( params[param] ) {
         files[param] = toPath(params[param].toString())
         sources[param] = "--${param}"
       }
-      else {
-        def found = inRefDir(manifest.paths[param] ?: expectedName)
-        if( found ) {
-          files[param] = found
-          sources[param] = "--rnaseq_ref_files_dir (${found.fileName})"
-        }
+      else if( manifest.paths[param] && Files.isRegularFile(manifest.paths[param] as Path) ) {
+        files[param] = manifest.paths[param]
+        sources[param] = "--rnaseq_ref_files_dir (${refDir.relativize(manifest.paths[param] as Path)})"
       }
     }
     if( !files.rnaseq_pf_genome_fnp )
-      errors << "the joint quant needs the Pf genome (salmon decoys): put pf_genome.fasta[.gz] in --rnaseq_ref_files_dir, set --rnaseq_pf_genome_fnp, or turn it off with --rnaseq_joint_quant false"
+      errors << "the joint quant needs the Pf genome (salmon decoys): give it a rnaseq_pf_genome_fnp row in the reference tree's ${ResourceManifest.MANIFEST} (genomes/Pf3D7.fasta serves), set --rnaseq_pf_genome_fnp, or turn it off with --rnaseq_joint_quant false".toString()
     if( !files.rnaseq_pf_transcripts_fnp )
       sources.rnaseq_pf_transcripts_fnp = 'the host2 FASTA sequences not listed in the host2 contigs file'
 
-    def refGeneSets = params.rnaseq_joint_quant_gene_sets_fnp ? null : inRefDir('vsa_gene_sets.tsv')
+    def refGeneSets = params.rnaseq_joint_quant_gene_sets_fnp ? null : manifest.paths.rnaseq_joint_quant_gene_sets_fnp
+    if( refGeneSets != null && !Files.isRegularFile(refGeneSets as Path) ) refGeneSets = null
     if( params.rnaseq_joint_quant_gene_sets_fnp ) {
       files.rnaseq_joint_quant_gene_sets_fnp = toPath(params.rnaseq_joint_quant_gene_sets_fnp.toString())
       sources.rnaseq_joint_quant_gene_sets_fnp = '--rnaseq_joint_quant_gene_sets_fnp'
     }
     else if( refGeneSets ) {
       files.rnaseq_joint_quant_gene_sets_fnp = refGeneSets
-      sources.rnaseq_joint_quant_gene_sets_fnp = "--rnaseq_ref_files_dir (${refGeneSets.fileName})".toString()
+      sources.rnaseq_joint_quant_gene_sets_fnp = "--rnaseq_ref_files_dir (${refDir.relativize(refGeneSets as Path)})".toString()
     }
     else {
       files.rnaseq_joint_quant_gene_sets_fnp = toPath(defaultGeneSets)
@@ -232,9 +214,11 @@ class RnaseqRefFiles {
       }
     }
     else {
+      // hmm_<set> rows of the tree's manifest, so an HMM is found by what it is for rather than by being
+      // named hmm_<set>.txt; a set with no row simply gets no domains
       sets.each { set ->
-        def found = inRefDir("hmm_${set}.txt")
-        if( found ) hmms[set] = found
+        def found = manifest.paths["hmm_${set}".toString()]
+        if( found != null && Files.isRegularFile(found as Path) ) hmms[set] = found
       }
     }
 
@@ -272,24 +256,22 @@ class RnaseqRefFiles {
 
     def refDir = params.rnaseq_ref_files_dir ? toPath(params.rnaseq_ref_files_dir.toString()) as Path : null
     def manifest = readManifest(refDir)
-    CONTAM_EXPECTED.each { param, expectedName ->
+    CONTAM.each { param ->
       if( params[param] ) {
         files[param] = toPath(params[param].toString())
         sources[param] = "--${param}"
       }
-      else if( refDir != null && Files.isDirectory(refDir) ) {
-        def named = manifest.paths[param] ?: expectedName
-        if( Files.isRegularFile(refDir.resolve(named)) ) {
-          files[param] = refDir.resolve(named)
-          sources[param] = "--rnaseq_ref_files_dir (${named})"
-        }
+      else if( manifest.paths[param] && Files.isRegularFile(manifest.paths[param] as Path) ) {
+        files[param] = manifest.paths[param]
+        sources[param] = "--rnaseq_ref_files_dir (${refDir.relativize(manifest.paths[param] as Path)})"
       }
     }
-    def missing = CONTAM_EXPECTED.keySet().findAll { param -> !files[param] }
+    def missing = CONTAM.findAll { param -> !files[param] }
     if( !missing.isEmpty() )
       errors << ("the contaminant filter needs " + missing.collect { param -> "--${param}" }.join(' and ') +
-                 "; the WGS resource package's contam_filter/ holds a genome and contig list that serve here" +
-                 " unchanged, or turn it off with --rnaseq_contam_filter false").toString()
+                 "; the reference tree's contam_filter/ holds the genome and contig list that serve here, the" +
+                 " same files the WGS workflows use -- give them manifest rows, or turn the filter off with" +
+                 " --rnaseq_contam_filter false").toString()
     return [enabled: true, files: files, sources: sources, errors: errors]
   }
 
@@ -305,7 +287,7 @@ class RnaseqRefFiles {
 
   static String describeContam(Map contam) {
     if( !contam.enabled ) return '  contaminant filter: off'
-    return CONTAM_EXPECTED.keySet().collect { param ->
+    return CONTAM.collect { param ->
       "  ${param}: ${contam.files[param] ?: ''}  [${contam.sources[param]}]".toString()
     }.join('\n')
   }
@@ -338,7 +320,7 @@ class RnaseqRefFiles {
 
   /** One line per input with where it came from, plus the non-unique k-mer tables picked up. */
   static String describe(Map files, Map sources) {
-    def lines = EXPECTED.keySet().collect { param -> "  ${param}: ${files[param]}  [${sources[param]}]".toString() }
+    def lines = REQUIRED.collect { param -> "  ${param}: ${files[param]}  [${sources[param]}]".toString() }
     ['rnaseq_kmer_filter_table_fnp', 'rnaseq_kmer_sort_table_fnp'].each { param ->
       def nonUnique = nonUniqueKmerTable(files[param] as Path)
       lines << "  non-unique k-mers for ${param}: ${nonUnique ?: 'none found'}".toString()

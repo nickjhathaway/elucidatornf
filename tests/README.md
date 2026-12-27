@@ -19,10 +19,11 @@ are updated, and they live beside the subworkflow rather than in this directory.
 ## Fixtures
 
 `tests/fixtures/` holds the smallest inputs a `-stub` run will accept: two fastq pairs and a
-resource directory with two host filter genomes, placeholder bwa and minimap2 indexes, a species
+resource directory with two host filter genomes, a contaminant and a residual-host filter genome,
+placeholder bwa and minimap2 indexes, a species
 table and the `manifest.tsv` and `md5sum.txt` the resolver reads. None of it is real sequence or a
 real index - a stub never reads its inputs, so the files only have to exist, be non-empty and be
-named the way the resolvers and the fastq pairing expect. About 30 files, a few KB in all.
+named the way the resolvers and the fastq pairing expect. About 55 files, a few KB in all.
 
 `tests/fixtures/make_fixture.sh` rebuilds the whole directory from nothing, so what each file is for
 is readable rather than being bytes nobody can account for. It is `fixtures/` and not `data/`

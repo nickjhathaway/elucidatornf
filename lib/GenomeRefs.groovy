@@ -105,7 +105,7 @@ class GenomeRefs {
     def unindexed = rows.findAll { row ->
       PlasmodiumGenomes.INDEX_SUFFIXES.any { suffix -> !new File(ref.dir, "genomes/${row.genome}${suffix}").exists() }
     }
-    if( unindexed ) return ["${ref.dir} has genomes without all their indexes (${unindexed.collect { row -> row.genome }.join(", ")}), build them with ${ref.dir}/setup_genome_refs.sh".toString()]
+    if( unindexed ) return ["${ref.dir} has genomes without all their indexes (${unindexed.collect { row -> row.genome }.join(", ")}), build them with ${ref.dir}/setup_reference_tree.sh".toString()]
     return []
   }
 

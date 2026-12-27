@@ -3,9 +3,10 @@
 nextflow.enable.dsl = 2
 
 /*
-    Species-aware WGS preprocess: fastp, the host filter chain of wgs_preprocess_one_species.nf (normally against the
-    combined all-species host genomes), residual-host removal, the species screen on the cleaned reads, species
-    separation of co-infected samples, then each called species' pairs mapped to its own reference.
+    Species-aware WGS preprocess: fastp, the reagent contaminant/mycoplasma filter, the host filter chain of
+    wgs_preprocess_one_species.nf (normally against the combined all-species host genomes), residual-host removal, the
+    species screen on the cleaned reads, species separation of co-infected samples, then each called species' pairs
+    mapped to its own reference.
     See docs/design/plasmodium_species_screen.md (Stages B and C).
 */
 
@@ -24,9 +25,9 @@ include { BAM_FILTER_BY_CHROMS as CONTAM_MINIMAP2_BAM_FILTER_BY_CHROMS } from '.
 include { MAP_BWA as CONTAM_FILT_MAP_BWA } from '../../../modules/local/map_bwa'
 include { BAM_FILTER_BY_CHROMS as CONTAM_BWA_BAM_FILTER_BY_CHROMS } from '../../../modules/local/bam_filter_by_chroms'
 
-include { COMBINE_KEPT_FASTQ_PAIRS as COMBINE_KEPT_HOST_FASTQS } from '../../../modules/local/combine_kept_filtered_fastqs'
+include { COMBINE_KEPT_FASTQ_PAIRS as COMBINE_KEPT_FASTQS } from '../../../modules/local/combine_kept_filtered_fastqs'
+include { COMBINE_KEPT_FASTQ_PAIRS as MERGE_SAMPLE_INPUT_PAIRS } from '../../../modules/local/combine_kept_filtered_fastqs'
 include { COMBINE_FILTER_COUNT_TABLES } from '../../../modules/local/combine_kept_filtered_fastqs'
-include { COMBINE_KEPT_FASTQ_PAIRS as COMBINE_CONTAM_KEPT_FASTQS } from '../../../modules/local/combine_kept_filtered_fastqs'
 
 include { SPECIES_SCREEN_SUBSAMPLE; SPECIES_SCREEN_COUNT; SPECIES_SCREEN_CALL_SAMPLE } from '../../../modules/local/species_screen'
 include { HOST_RESIDUAL_FILTER } from '../../../modules/local/host_residual_filter'
@@ -77,31 +78,104 @@ workflow RUN_WGS_PREPROCESS_PLASMODIUM {
         }
     }
 
-    // a sample with a final BAM for any species is skipped when wgs_skip_existing is set
-    reads_ch = channel
+    // given on the command line this is the string "false", which groovy would take as true
+    def merge_same_sample_inputs = params.wgs_merge_same_sample_inputs.toString().toBoolean()
+    def sample_name_strip_regex = merge_same_sample_inputs ? params.wgs_sample_name_strip_regex?.toString() : null
+
+    /*
+    * fromFilePairs keys a pair on its file name up to the R1/R2 token, which for a library sequenced over several
+    * lanes carries the lane and the sample index too, so the lanes of one library get different keys
+    * (TC5-1k_S14_L001, TC5-1k_S12_L002). With merging on, wgs_sample_name_strip_regex comes off that key before
+    * anything else, so the keep file and the rename key are written in sample names rather than file names.
+    *
+    * a sample with a final BAM for any species is skipped when wgs_skip_existing is set
+    */
+    def sample_pairs_ch = channel
         .fromFilePairs("${input_fastq_dir}/*_{R,}{1,2}*.{fq,fastq}.gz", flat: true)
+        .map { pair_key, r1, r2 ->
+            tuple(sample_name_strip_regex ? pair_key.replaceAll(sample_name_strip_regex, '') : pair_key, r1, r2)
+        }
         .filter { sid, _r1, _r2 -> keep_set == null || keep_set.contains(sid) }
         .map { sid, r1, r2 -> tuple(rename_map.get(sid, sid), [r1, r2]) }
         .unique()
         .filter { final_id, _reads ->
             !(params.wgs_skip_existing && !files("${output_dir}/*/${final_id}.sorted.bam").isEmpty())
         }
+        .groupTuple()
+        // ordered by R1's name so a merge is in a fixed order and -resume holds across runs. With merging off the
+        // regex is not applied, each pair keeps its own file-name key and every group here holds one pair
+        .map { final_id, pairs -> tuple(final_id, pairs.sort(false) { pair -> pair[0].name }) }
+        .branch { _final_id, pairs ->
+            single: pairs.size() == 1
+            multiple: true
+        }
+
+    // merging renames samples, so a keep file or rename key written in file names would quietly match nothing
+    if (keep_set != null) {
+        sample_pairs_ch.single
+            .mix(sample_pairs_ch.multiple)
+            .map { final_id, _pairs -> final_id }
+            .toList()
+            .subscribe { found ->
+                if (found.isEmpty()) {
+                    log.warn "no sample in ${input_fastq_dir} matches --wgs_samples_keep_file" +
+                        (merge_same_sample_inputs
+                            ? "; with --wgs_merge_same_sample_inputs the keep file needs sample names, not file names"
+                            : "")
+                }
+            }
+    }
+
+    // one library over several lanes: its pairs are concatenated into the one pair fastp then trims. gzip members
+    // join as they are, so this is a copy rather than a decompress and recompress
+    def merged_pairs_ch = MERGE_SAMPLE_INPUT_PAIRS(
+        sample_pairs_ch.multiple
+            .map { final_id, pairs ->
+                tuple(final_id, pairs.collect { pair -> pair[0] }, pairs.collect { pair -> pair[1] }, 'merged_input')
+            }
+    )
+
+    reads_ch = sample_pairs_ch.single
+        .map { final_id, pairs -> tuple(final_id, pairs[0]) }
+        .mix(merged_pairs_ch.map { final_id, r1, r2 -> tuple(final_id, [r1, r2]) })
         .map { final_id, reads -> tuple(final_id, reads, fastp_trim_info_dir) }
 
     def host1_mmi_path = file(wgs_host1_filter_genome_fasta_fnp.toString().replaceFirst(/\.(fa|fasta|fna)(\.gz)?$/, '.mmi'))
 
-    /********************************
-    * fastp and the host filter chain (as wgs_preprocess_one_species.nf)
-    ********************************/
     fastp_ch = FASTP_TRIM(reads_ch)
     trimmed_ch = fastp_ch.trimmed
     fastp_ch.status
         .filter { _sid, status -> status.text.trim().startsWith('FAIL') }
         .subscribe { sid, _status -> log.warn "fastp failed for ${sid}, it is not processed further" }
 
-    host1_minimap2_out = HOST1_FILT_MAP_MINIMAP2(trimmed_ch.map { sid, r1_trim, r2_trim, _json ->
-        tuple(sid, host1_mmi_path, r1_trim, r2_trim)
-    })
+    /********************************
+    * reagent contaminants and mycoplasma: pairs on the contaminant contigs of a parasites + contaminants genome are
+    * removed, unmapped pairs stay (a genome apart from the host's, whose minimap2 index the bacteria would push over a
+    * hash-table doubling). minimap2 runs before the host passes, which would otherwise count bacteria they align weakly
+    * as host. bwa, which catches the divergent strains minimap2's seeds miss, runs after them (below), so it doesn't
+    * have to align every host read.
+    ********************************/
+    def run_contam_filter = contam_filter_genome_fasta_fnp.name != 'NO_CONTAM_FILTER'
+    if (run_contam_filter) {
+        def contam_mmi_path = file(contam_filter_genome_fasta_fnp.toString().replaceFirst(/\.(fa|fasta|fna)(\.gz)?$/, '.mmi'))
+        contam_minimap2_out = CONTAM_FILT_MAP_MINIMAP2(trimmed_ch.map { sid, r1_trim, r2_trim, _json ->
+            tuple(sid, contam_mmi_path, r1_trim, r2_trim)
+        })
+        contam_minimap2_filter_out = CONTAM_MINIMAP2_BAM_FILTER_BY_CHROMS(contam_minimap2_out.map { sid, bam_fnp ->
+            tuple(sid, "contam_minimap2_filt", bam_fnp, contam_filter_contigs_fnp, false)
+        })
+        host_filter_in = contam_minimap2_filter_out.map { r -> tuple(r[0], r[1], r[2]) }
+    } else {
+        host_filter_in = trimmed_ch.map { sid, r1_trim, r2_trim, _json -> tuple(sid, r1_trim, r2_trim) }
+    }
+
+    /********************************
+    * the host filter chain (as wgs_preprocess_one_species.nf). Each pass hands its unmapped pairs to the next; the
+    * last one keeps them, since nothing after it would pick them up.
+    ********************************/
+    def run_host2_filter = wgs_host2_filter_genome_fasta_fnp.name != 'NO_HOST2_FILTER'
+
+    host1_minimap2_out = HOST1_FILT_MAP_MINIMAP2(host_filter_in.map { sid, r1, r2 -> tuple(sid, host1_mmi_path, r1, r2) })
     host1_minimap2_filter_out = HOST1_MINIMAP2_BAM_FILTER_BY_CHROMS(host1_minimap2_out.map { sid, bam_fnp ->
         tuple(sid, "host1_minimap2_filt", bam_fnp, wgs_host1_filter_contigs_fnp, true)
     })
@@ -110,7 +184,7 @@ workflow RUN_WGS_PREPROCESS_PLASMODIUM {
         tuple(sid, wgs_host1_filter_genome_fasta_fnp, files("${wgs_host1_filter_genome_fasta_fnp}.*"), unmapped_r1, unmapped_r2)
     })
     host1_bwa_filter_out = HOST1_BWA_BAM_FILTER_BY_CHROMS(host1_bwa_out.map { sid, bam_fnp, _flagstat ->
-        tuple(sid, "host1_bwa_filt", bam_fnp, wgs_host1_filter_contigs_fnp, true)
+        tuple(sid, "host1_bwa_filt", bam_fnp, wgs_host1_filter_contigs_fnp, run_host2_filter)
     })
 
     /********************************
@@ -121,7 +195,7 @@ workflow RUN_WGS_PREPROCESS_PLASMODIUM {
     host_passes = host1_minimap2_filter_out.map { r -> tuple(r[0], 'h1_mm', r) }
         .mix(host1_bwa_filter_out.map { r -> tuple(r[0], 'h1_bwa', r) })
 
-    if (wgs_host2_filter_genome_fasta_fnp.name != 'NO_HOST2_FILTER') {
+    if (run_host2_filter) {
         def host2_mmi_path = file(wgs_host2_filter_genome_fasta_fnp.toString().replaceFirst(/\.(fa|fasta|fna)(\.gz)?$/, '.mmi'))
         host2_minimap2_out = HOST2_FILT_MAP_MINIMAP2(host1_bwa_filter_out.map { sid, _kept_r1, _kept_r2, unmapped_r1, unmapped_r2, _chrom_tab, _total_tab ->
             tuple(sid, host2_mmi_path, unmapped_r1, unmapped_r2)
@@ -150,51 +224,33 @@ workflow RUN_WGS_PREPROCESS_PLASMODIUM {
         .map { sid, recs -> tuple(sid, recs.collectEntries { rec -> [(rec[0]): rec[1]] }) }
 
     // BAM_FILTER_BY_CHROMS emits: sid, kept_r1, kept_r2, unmapped_r1, unmapped_r2, chrom_tab, total_tab
-    combined_kept = COMBINE_KEPT_HOST_FASTQS(all_filter_out.map { sid, byTag ->
-        tuple(sid,
-            host_pass_order.collect { t -> byTag[t][1] },
-            host_pass_order.collect { t -> byTag[t][2] },
-            'kept')
-    })
-    // row-bound with the contaminant and residual-host tables once those exist, below
-    host_count_tabs = all_filter_out.map { sid, byTag ->
-        tuple(sid, host_pass_order.collectMany { t -> [byTag[t][5], byTag[t][6]] })
-    }
-
-    /********************************
-    * reagent contaminants and mycoplasma: the host-depleted reads mapped to parasites + contaminants (kept apart from
-    * the host genomes, whose minimap2 index the bacteria would push over a hash-table doubling), pairs on the
-    * contaminant contigs removed; unmapped pairs stay. minimap2, then bwa on what minimap2 left unmapped, which
-    * catches the divergent strains minimap2's seeds miss.
-    ********************************/
-    if (contam_filter_genome_fasta_fnp.name != 'NO_CONTAM_FILTER') {
-        def contam_mmi_path = file(contam_filter_genome_fasta_fnp.toString().replaceFirst(/\.(fa|fasta|fna)(\.gz)?$/, '.mmi'))
-        contam_minimap2_out = CONTAM_FILT_MAP_MINIMAP2(combined_kept.map { sid, r1, r2 -> tuple(sid, contam_mmi_path, r1, r2) })
-        contam_minimap2_filter_out = CONTAM_MINIMAP2_BAM_FILTER_BY_CHROMS(contam_minimap2_out.map { sid, bam_fnp ->
-            tuple(sid, "contam_minimap2_filt", bam_fnp, contam_filter_contigs_fnp, true)
-        })
-
-        contam_bwa_out = CONTAM_FILT_MAP_BWA(contam_minimap2_filter_out.map { sid, _kept_r1, _kept_r2, unmapped_r1, unmapped_r2, _chrom_tab, _total_tab ->
-            tuple(sid, contam_filter_genome_fasta_fnp, files("${contam_filter_genome_fasta_fnp}.*"), unmapped_r1, unmapped_r2)
+    // the last bwa pass keeps what no aligner placed so far, contaminants minimap2 missed among it, so its kept reads
+    // go through bwa against the contaminants; every other pass's kept reads aligned to a parasite
+    if (run_contam_filter) {
+        contam_bwa_out = CONTAM_FILT_MAP_BWA(all_filter_out.map { sid, byTag ->
+            def last = byTag[host_pass_order.last()]
+            tuple(sid, contam_filter_genome_fasta_fnp, files("${contam_filter_genome_fasta_fnp}.*"), last[1], last[2])
         })
         contam_bwa_filter_out = CONTAM_BWA_BAM_FILTER_BY_CHROMS(contam_bwa_out.map { sid, bam_fnp, _flagstat ->
             tuple(sid, "contam_bwa_filt", bam_fnp, contam_filter_contigs_fnp, false)
         })
-
-        contam_filter_out = contam_minimap2_filter_out.join(contam_bwa_filter_out)
-
-        clean_kept = COMBINE_CONTAM_KEPT_FASTQS(contam_filter_out
-            .map { sid, mm_r1, mm_r2, _mm_un_r1, _mm_un_r2, _mm_chrom, _mm_total, bwa_r1, bwa_r2, _bwa_un_r1, _bwa_un_r2, _bwa_chrom, _bwa_total ->
-                tuple(sid, [mm_r1, bwa_r1], [mm_r2, bwa_r2], 'contam_kept')
-            })
-
-        contam_count_tabs = contam_filter_out
-            .map { sid, _mm_r1, _mm_r2, _mm_un_r1, _mm_un_r2, mm_chrom, mm_total, _bwa_r1, _bwa_r2, _bwa_un_r1, _bwa_un_r2, bwa_chrom, bwa_total ->
-                tuple(sid, [mm_chrom, mm_total, bwa_chrom, bwa_total])
-            }
+        kept_by_pass = all_filter_out
+            .join(contam_bwa_filter_out.map { r -> tuple(r[0], r) })
+            .map { sid, byTag, contam_bwa -> tuple(sid, host_pass_order.init().collect { t -> byTag[t] } + [contam_bwa]) }
+        contam_count_tabs = contam_minimap2_filter_out
+            .map { r -> tuple(r[0], [r[5], r[6]]) }
+            .join(contam_bwa_filter_out.map { r -> tuple(r[0], [r[5], r[6]]) })
+            .map { sid, mm_tabs, bwa_tabs -> tuple(sid, mm_tabs + bwa_tabs) }
     } else {
-        clean_kept = combined_kept
-        contam_count_tabs = combined_kept.map { sid, _r1, _r2 -> tuple(sid, []) }
+        kept_by_pass = all_filter_out.map { sid, byTag -> tuple(sid, host_pass_order.collect { t -> byTag[t] }) }
+        contam_count_tabs = all_filter_out.map { sid, _byTag -> tuple(sid, []) }
+    }
+    clean_kept = COMBINE_KEPT_FASTQS(kept_by_pass.map { sid, passes ->
+        tuple(sid, passes.collect { r -> r[1] }, passes.collect { r -> r[2] }, 'kept')
+    })
+    // row-bound with the contaminant and residual-host tables, below
+    host_count_tabs = all_filter_out.map { sid, byTag ->
+        tuple(sid, host_pass_order.collectMany { t -> [byTag[t][5], byTag[t][6]] })
     }
 
     /********************************

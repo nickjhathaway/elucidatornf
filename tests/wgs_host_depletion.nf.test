@@ -43,6 +43,86 @@ nextflow_pipeline {
         }
     }
 
+    test("the contaminant and residual-host passes run, and each can be turned off") {
+
+        options "-stub"
+
+        when {
+            params {
+                input_fastq_dir         = "${projectDir}/tests/fixtures/fastq"
+                plasmodium_resource_dir = "${projectDir}/tests/fixtures/resource_dir_stub"
+                outdir                  = "${outputDir}"
+            }
+        }
+
+        then {
+            def ran = workflow.trace.tasks().collect { t -> t.name.tokenize(':').last() }
+            assertAll(
+                { assert workflow.success },
+                // contaminants before the host passes and again after them, then residual host
+                { assert ran.any { n -> n.startsWith('CONTAM_FILT_MAP_MINIMAP2') } },
+                { assert ran.any { n -> n.startsWith('CONTAM_FILT_MAP_BWA') } },
+                { assert ran.any { n -> n.startsWith('HOST_RESIDUAL_FILTER') } },
+                { assert path("${outputDir}/host_depleted_fastqs/samp_a_R1.fastq.gz").exists() }
+            )
+        }
+    }
+
+    test("host2, the contaminant filter and residual-host removal can each be turned off") {
+
+        options "-stub"
+
+        when {
+            params {
+                input_fastq_dir           = "${projectDir}/tests/fixtures/fastq"
+                plasmodium_resource_dir   = "${projectDir}/tests/fixtures/resource_dir_stub"
+                outdir                    = "${outputDir}"
+                wgs_host2_filter          = false
+                wgs_contam_filter         = false
+                wgs_host_residual_filter  = false
+            }
+        }
+
+        then {
+            def ran = workflow.trace.tasks().collect { t -> t.name.tokenize(':').last() }
+            assertAll(
+                { assert workflow.success },
+                { assert ran.any { n -> n.startsWith('HOST1_FILT_MAP_BWA') } },
+                { assert !ran.any { n -> n.startsWith('HOST2_') || n.startsWith('CONTAM_') || n.startsWith('HOST_RESIDUAL_FILTER') } },
+                { assert path("${outputDir}/host_depleted_fastqs/samp_a_R1.fastq.gz").exists() }
+            )
+        }
+    }
+
+    test("a library split over two lanes is depleted as one sample") {
+
+        options "-stub"
+
+        when {
+            params {
+                input_fastq_dir              = "${projectDir}/tests/fixtures/fastq_lanes"
+                plasmodium_resource_dir      = "${projectDir}/tests/fixtures/resource_dir_stub"
+                outdir                       = "${outputDir}"
+                wgs_merge_same_sample_inputs = true
+            }
+        }
+
+        then {
+            def ran = workflow.trace.tasks().collect { t -> t.name.tokenize(':').last() }
+            def key = path("${outputDir}/host_filter_info/sample_name_key.tsv").text
+            assertAll(
+                { assert workflow.success },
+                { assert ran.count { n -> n.startsWith('MERGE_SAMPLE_INPUT_PAIRS') } == 1 },
+                { assert path("${outputDir}/host_depleted_fastqs/samp_c_R1.fastq.gz").exists() },
+                { assert path("${outputDir}/host_depleted_fastqs/samp_a_R1.fastq.gz").exists() },
+                { assert !path("${outputDir}/host_depleted_fastqs/samp_c_S1_L001_R1.fastq.gz").exists() },
+                // the key records which input files went into the merged sample
+                { assert key.contains('samp_c_S1_L001\tsamp_c') },
+                { assert key.contains('samp_c_S3_L002\tsamp_c') }
+            )
+        }
+    }
+
     test("it stops before any task when no reference is given") {
 
         options "-stub"

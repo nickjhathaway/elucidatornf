@@ -5,6 +5,77 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## v1.0.0dev - [date]
 
+### WGS: libraries split over lanes, and one filter chain for all three entries
+
+- **`--wgs_merge_same_sample_inputs`** (default `false`) concatenates the read pairs that get the same
+  sample name into one pair before the filter chain, for a library sequenced over several lanes.
+  `channel.fromFilePairs` keys a pair on its file name up to the `R1`/`R2` token, which carries the lane
+  and the sample index too (`TC5-1k_S14_L001`, `TC5-1k_S12_L002`), so until now each lane ran as its own
+  sample at half the depth -- quietly, since a key without exactly two files is dropped and nothing ever
+  collided. **`--wgs_sample_name_strip_regex`** (default `_S\d+_L\d{3}$`, the bcl-convert suffix) comes
+  off that key before the keep file and the rename key are applied, so both are written in sample names
+  rather than file names. gzip members concatenate as they are, so the merge is a copy.
+  `--wgs_rename_tsv` could not have done this: `SampleRename` rejects duplicate new names, and nothing
+  regrouped after the rename, so two lanes would have raced on one sample's outputs.
+- **`wgs_preprocess_one_species.nf` and `wgs_host_depletion.nf` now run the same filter chain as
+  `wgs_preprocess_plasmodium.nf`**: the reagent contaminant/mycoplasma filter (minimap2 before the host
+  passes, bwa after them) and residual-host removal, with `--wgs_host2_filter`, `--wgs_contam_filter` and
+  `--wgs_host_residual_filter` all honoured. They had been left on host1 + host2 only. Their per-pass
+  count tables are now the variable-length `COMBINE_FILTER_COUNT_TABLES`, so every pass that ran appears
+  with its own `filter` value rather than a fixed four.
+- **Two `conf/base.config` selectors were qualified to the plasmodium entry and are now general.**
+  `CONTAM_FILT_MAP_MINIMAP2`'s carried `ext.args = '-s 140'`, which is not a resource but the score
+  threshold that keeps human reads out of the contaminant bin (at minimap2's default `-s 40` about 90% of
+  what it took from two field samples was human), so the other entries' contaminant pass would have run
+  wide open. `HOST2_FILT_MAP_MINIMAP2`'s 16 GB is the size of the combined GRCh38 index every entry now
+  loads, so the general block carries it and the override is gone.
+- `lib/WgsFilterRefs.groovy` resolves the three optional passes to a reference file or the sentinel the
+  subworkflows check for, in place of a copy of that validation per entry script.
+  `wgs_preprocess_plasmodium.nf` still has its own copy, left alone while it is mid-run.
+- **Correction:** `wgs_host_depletion.nf`'s surviving reads were documented as byte identical to the
+  input including the name. Sequence and quality are identical, but the **header comment is dropped** --
+  every pass goes through a bam and SAM's QNAME stops at the first whitespace, so
+  `@ERR1008803.1 MS2_16765:1:1103:18321:6500#1/1` comes back as `@ERR1008803.1`. Measured over 4000
+  pairs; the absolute host passes already did this, so the residual pass adds nothing new.
+- `WRITE_SAMPLE_NAME_KEY`'s stub now writes the real table rather than a bare header -- it is built in
+  groovy, not by a tool -- so a stub run can be checked against it. With merging on the key has one row
+  per input pair, recording which lanes went into which sample.
+
+### Reference files: one tree instead of three packages
+
+- The three reference packages now fill **one directory**, which both `--genome_ref_dir` and
+  `--plasmodium_resource_dir` point at: the parasite genomes, HMMs and k-mer sets at the root, the host
+  and reagent-contaminant filters beside them, and `wgs_resources/` and `rnaseq_resources/` for what is
+  only one workflow's. Its `manifest.tsv` is the master list -- `param<TAB>path<TAB>archive`, **every
+  path relative to the root** -- generated from one `manifests/<archive>.tsv` per archive.
+- **20.4 GB of the 88 was duplication**, every byte verified identical: host1 with its bwa and minimap2
+  indexes and the contaminant filter shipped in two packages (20 GB), the six `final_refs/` FASTAs were
+  the core package's `genomes/` (173 MB), and the RNA-seq package re-shipped the core HMMs and k-mer
+  tables (252 MB). The tree is 66 GB, and a parasite-only download is **about 1 GB against 11**.
+- Five archives fill the tree -- `core`, `host_filter`, `human`, `wgs`, `rnaseq` -- each a zip whose top
+  directory is the root's own name, so unzipping any subset in one parent assembles it, with no two zips
+  holding the same path. Each also has an `<archive>_indexes.zip` of its bwa, minimap2 and salmon
+  indexes, which `setup_reference_tree.sh` can build instead. The master manifest is not shipped: the
+  setup script builds it from whichever `manifests/*.tsv` were unpacked, so it describes exactly what is
+  there. A param whose file is not there is reported with the archive that carries it.
+- **The RNA-seq workflows no longer look for files by expected name.** `host1_genome.fasta`,
+  `hmm_<set>.txt` and `vsa_gene_sets.tsv` are gone as lookups: every input comes from a manifest row, so
+  files keep the descriptive names they were built with and swapping one is a manifest edit.
+- `final_refs/` is gone -- the six references were `genomes/`, byte for byte, so `final_refs.tsv` is now
+  a selection and their bwa indexes sit beside the FASTAs. `pf_genome.fasta.gz` is gone too: the joint
+  quant reads contig names only up to the first space, so `genomes/Pf3D7.fasta` serves.
+- `setup_genome_refs.sh` and `setup_resource_dir.sh` are one `setup_reference_tree.sh`;
+  `build_resource_dir.sh` is `build_wgs_resources.sh`; the three builders share
+  `assets/reference_setup/build_common.sh`.
+- The curated genomes, filter genomes and separation genome are built from a frozen snapshot of the
+  bytes v1 ships rather than re-derived, so a rebuild reproduces v1 or fails loudly. Fixed in passing:
+  `build_genome_refs.sh` redirected only the masked FASTA and always took the GFF from the unmasked
+  source, so seven annotations did not match their genomes (the re-oriented organelles worst of all),
+  and `reference_artifacts.tsv` matched the RNA-seq hosts with a glob that caught only host2, silently
+  skipping host1's bwa and minimap2 indexes.
+
+
+
 Initial release of nickjhathaway/elucidatornf, created with the [nf-core](https://nf-co.re/) template.
 
 ### `Added`

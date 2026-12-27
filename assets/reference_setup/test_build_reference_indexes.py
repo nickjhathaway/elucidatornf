@@ -102,12 +102,12 @@ def test_pointer_rows_say_where_their_names_come_from(rows):
 
 def test_the_measured_estimates_reproduce_what_was_measured(rows):
     """The njh measurements the factors were fitted to, so a careless edit to them fails here."""
-    mmi = pick(rows, "wgs_resources", "host_filter_minimap2")
+    mmi = pick(rows, "plasmodium_refs", "host_filter_minimap2")
     assert bri.estimate(mmi["out_gb"], 3.12) == pytest.approx(8.84, abs=0.05)
     assert bri.estimate(mmi["ram_gb"], 3.12) == pytest.approx(22.5, abs=0.3)
     assert bri.estimate(mmi["minutes"], 8.84) == pytest.approx(7.25, abs=0.2)
 
-    bwa = pick(rows, "wgs_resources", "host_filter_bwa")
+    bwa = pick(rows, "plasmodium_refs", "host_filter_bwa")
     assert bri.estimate(bwa["out_gb"], 3.54) == pytest.approx(7.08, abs=0.05)
     assert bri.estimate(bwa["ram_gb"], 3.54) == pytest.approx(6.0, abs=0.3)
     assert bri.estimate(bwa["minutes"], 7.08) == pytest.approx(66, abs=2)
@@ -154,29 +154,25 @@ def fake_fasta(path, n=4, length=50):
 
 
 @pytest.fixture
-def genome_pkg(tmp_path):
-    root = tmp_path / "plasmodium_genome_refs_v1"
+def tree(tmp_path):
+    """A reference tree: one root that every archive fills, recognised by its master manifest."""
+    root = tmp_path / "plasmodium_refs_v1"
     for name in ("Pf3D7", "PvP01", "PmUG01", "Poc221", "Pow222", "PkH"):
         fake_fasta(str(root / "genomes" / f"{name}.fasta"))
+    fake_fasta(str(root / "wgs_resources" / "separation_genome" / "allPfPvPmPocPowPk.fasta"))
+    fake_fasta(str(root / "rnaseq_resources" / "host2_genome.fasta"))
     (root / "genomes.tsv").write_text("genome\tspecies\n")
-    return root
-
-
-@pytest.fixture
-def wgs_pkg(tmp_path):
-    root = tmp_path / "plasmodium_wgs_resources_v1"
-    fake_fasta(str(root / "separation_genome" / "allPfPvPmPocPowPk.fasta"))
+    (root / "manifest.tsv").write_text("param\tpath\tarchive\n")
     rows = ["species\tfinal_genome_fasta"]
     for species, genome in (("pf", "Pf3D7"), ("pv", "PvP01"), ("pm", "PmUG01"),
                             ("poc", "Poc221"), ("pow", "Pow222"), ("pk", "PkH")):
-        rows.append(f"{species}\tfinal_refs/{genome}.fasta")
-    (root / "final_refs.tsv").write_text("\n".join(rows) + "\n")
+        rows.append(f"{species}\t../genomes/{genome}.fasta")
+    (root / "wgs_resources" / "final_refs.tsv").write_text("\n".join(rows) + "\n")
     return root
 
 
-def test_packages_are_found_by_their_marker(genome_pkg, wgs_pkg, rows):
-    found = bri.detect_packages([str(wgs_pkg), str(genome_pkg)], rows)
-    assert found == {"genome_refs": str(genome_pkg), "wgs_resources": str(wgs_pkg)}
+def test_the_tree_is_found_by_its_marker(tree, rows):
+    assert bri.detect_packages([str(tree)], rows) == {"plasmodium_refs": str(tree)}
 
 
 def test_a_directory_that_is_not_a_package_is_refused(tmp_path, rows):
@@ -184,9 +180,9 @@ def test_a_directory_that_is_not_a_package_is_refused(tmp_path, rows):
         bri.detect_packages([str(tmp_path)], rows)
 
 
-def test_state_is_missing_then_present_then_stale(genome_pkg, rows):
-    packages = {"genome_refs": str(genome_pkg)}
-    only = {"genome_refs/plasmodium_fai"}
+def test_state_is_missing_then_present_then_stale(tree, rows):
+    packages = {"plasmodium_refs": str(tree)}
+    only = {"plasmodium_refs/plasmodium_fai"}
     jobs, _ = bri.build_jobs(packages, rows, only, force=False)
     assert jobs and all(j.state == "missing" for j in jobs)
 
@@ -204,64 +200,95 @@ def test_state_is_missing_then_present_then_stale(genome_pkg, rows):
     assert all(j.state == "stale" for j in jobs)
 
 
-def test_output_prefix_and_suffixes_of_a_multi_file_index(genome_pkg, rows):
-    jobs, _ = bri.build_jobs({"genome_refs": str(genome_pkg)}, rows, {"genome_refs/plasmodium_bwa"}, False)
+def test_output_prefix_and_suffixes_of_a_multi_file_index(tree, rows):
+    jobs, _ = bri.build_jobs({"plasmodium_refs": str(tree)}, rows, {"plasmodium_refs/plasmodium_bwa"}, False)
     job = next(j for j in jobs if j.source_rel.endswith("Pf3D7.fasta"))
     assert job.out_prefix_rel() == "genomes/Pf3D7.fasta"
     assert sorted(job.suffixes()) == sorted([".bwt", ".amb", ".ann", ".pac", ".sa"])
     assert job.sentinel().endswith("Pf3D7.fasta.bwt")
 
-    jobs, _ = bri.build_jobs({"genome_refs": str(genome_pkg)}, rows, {"genome_refs/plasmodium_blastdb"}, False)
+    jobs, _ = bri.build_jobs({"plasmodium_refs": str(tree)}, rows, {"plasmodium_refs/plasmodium_blastdb"}, False)
     job = next(j for j in jobs if j.source_rel.endswith("Pf3D7.fasta"))
     assert job.out_prefix_rel() == "genomes/Pf3D7_blastdb"
 
-    jobs, _ = bri.build_jobs({"genome_refs": str(genome_pkg)}, rows, {"genome_refs/plasmodium_bowtie2"}, False)
+    jobs, _ = bri.build_jobs({"plasmodium_refs": str(tree)}, rows, {"plasmodium_refs/plasmodium_bowtie2"}, False)
     job = next(j for j in jobs if j.source_rel.endswith("Pf3D7.fasta"))
     assert job.out_prefix_rel() == "genomes/Pf3D7"
 
 
 # --------------------------------------------------------------------------- pointers
+#
+# No row of reference_artifacts.tsv is a pointer any more: pointers existed so the WGS package's
+# final_refs/ could link into the genome package's genomes/ instead of shipping the same six FASTAs
+# twice, and in one tree those are the same directory. The machinery is still here for a tree whose
+# parts are kept on different filesystems, so these tests give it a table of their own.
 
 
-def test_final_refs_point_into_the_genome_package_and_are_not_indexed_twice(genome_pkg, wgs_pkg, rows):
-    packages = {"genome_refs": str(genome_pkg), "wgs_resources": str(wgs_pkg)}
-    jobs, pointers = bri.build_jobs(packages, rows, set(), False)
+@pytest.fixture
+def pointer_rows(rows):
+    """
+    The real rows plus a pointer row and a derived row that indexes what it points at, since the
+    shipped table has neither: a pointer is only worth anything when something would index the copy
+    it stands in for, which is what dedupe_identical then has to notice.
+    """
+    pointer = dict.fromkeys(rows[0], "")   # load_manifest turns a table's "-" into "", so match that
+    pointer.update(package="plasmodium_refs", artifact="final_refs", kind="pointer",
+                   source="plasmodium_refs:genomes/{name}.fasta", outputs="final_refs/{name}.fasta",
+                   command="link-from-table wgs_resources/final_refs.tsv final_genome_fasta")
+    bwa = dict(pick(rows, "plasmodium_refs", "plasmodium_bwa"))
+    bwa.update(artifact="final_refs_bwa", source="final_refs/*.fasta")
+    return rows + [pointer, bwa]
+
+
+@pytest.fixture
+def absent_target_rows(pointer_rows):
+    """The same pointer, aimed at a directory that was not given on the command line."""
+    rows = [dict(r) for r in pointer_rows]
+    for row in rows:
+        if row["kind"] == "pointer":
+            row["source"] = "elsewhere:genomes/{name}.fasta"
+    return rows
+
+
+def test_pointers_find_their_target_and_are_not_indexed_twice(tree, pointer_rows):
+    packages = {"plasmodium_refs": str(tree)}
+    jobs, pointers = bri.build_jobs(packages, pointer_rows, set(), False)
     assert len(pointers) == 6
     assert all(p.state == "missing" for p in pointers)
     assert all(p.target and os.path.exists(p.target) for p in pointers)
 
-    # the six final references need no bwa index of their own: the genome package indexes the same files
+    # a pointed-at file needs no bwa index of its own: the tree indexes the same file already
     twins = bri.dedupe_identical(jobs)
     twin_labels = {t.label() for t in twins}
     assert any("final_refs/Pf3D7.fasta.bwt" in label for label in twin_labels)
     assert not any("genomes/Pf3D7.fasta.bwt" in label for label in twin_labels)
 
 
-def test_pointers_are_linked_relatively_and_resolve(genome_pkg, wgs_pkg, rows):
-    packages = {"genome_refs": str(genome_pkg), "wgs_resources": str(wgs_pkg)}
-    _, pointers = bri.build_jobs(packages, rows, set(), False)
+def test_pointers_are_linked_relatively_and_resolve(tree, pointer_rows):
+    packages = {"plasmodium_refs": str(tree)}
+    _, pointers = bri.build_jobs(packages, pointer_rows, set(), False)
     for pointer in pointers:
         bri.link_pointer(pointer, "symlink")
-    dest = wgs_pkg / "final_refs" / "Pf3D7.fasta"
+    dest = tree / "final_refs" / "Pf3D7.fasta"
     assert os.path.islink(dest)
-    assert not os.path.isabs(os.readlink(dest)), "packages moved together should keep working"
-    assert os.path.realpath(dest) == os.path.realpath(genome_pkg / "genomes" / "Pf3D7.fasta")
-    assert open(dest).read() == open(genome_pkg / "genomes" / "Pf3D7.fasta").read()
+    assert not os.path.isabs(os.readlink(dest)), "trees moved together should keep working"
+    assert os.path.realpath(dest) == os.path.realpath(tree / "genomes" / "Pf3D7.fasta")
+    assert open(dest).read() == open(tree / "genomes" / "Pf3D7.fasta").read()
 
 
-def test_pointer_file_mode_for_filesystems_without_symlinks(genome_pkg, wgs_pkg, rows):
-    packages = {"genome_refs": str(genome_pkg), "wgs_resources": str(wgs_pkg)}
-    _, pointers = bri.build_jobs(packages, rows, set(), False)
+def test_pointer_file_mode_for_filesystems_without_symlinks(tree, pointer_rows):
+    packages = {"plasmodium_refs": str(tree)}
+    _, pointers = bri.build_jobs(packages, pointer_rows, set(), False)
     bri.link_pointer(pointers[0], "pointer-file")
-    note = wgs_pkg / "final_refs" / "Pf3D7.fasta.from"
+    note = tree / "final_refs" / "Pf3D7.fasta.from"
     assert os.path.exists(note)
     assert note.read_text().strip().endswith("genomes/Pf3D7.fasta")
 
 
-def test_a_missing_genome_package_is_reported_not_guessed(wgs_pkg, rows):
-    _, pointers = bri.build_jobs({"wgs_resources": str(wgs_pkg)}, rows, set(), False)
+def test_a_missing_pointer_target_is_reported_not_guessed(tree, absent_target_rows):
+    _, pointers = bri.build_jobs({"plasmodium_refs": str(tree)}, absent_target_rows, set(), False)
     assert pointers and all(p.state == "no-source" for p in pointers)
-    assert all("genome_refs" in p.reason for p in pointers)
+    assert all("elsewhere" in p.reason for p in pointers)
 
 
 # --------------------------------------------------------------------------- scheduling
@@ -306,12 +333,12 @@ def test_cores_are_not_oversubscribed():
     assert at_once == 2
 
 
-def test_a_job_too_big_for_the_machine_is_blocked_not_queued(genome_pkg, rows, capsys):
+def test_a_job_too_big_for_the_machine_is_blocked_not_queued(tree, rows, capsys):
     """The 16 GB machine case: told it cannot, and which archive to download instead."""
-    code = bri.main(["--plan", "--mem-gb", "14", "--threads", "4", str(genome_pkg)])
+    code = bri.main(["--plan", "--mem-gb", "14", "--threads", "4", str(tree)])
     assert code == 0
-    jobs, _ = bri.build_jobs({"genome_refs": str(genome_pkg)}, rows, set(), False)
-    mmi = pick(rows, "wgs_resources", "host_filter_minimap2")
+    jobs, _ = bri.build_jobs({"plasmodium_refs": str(tree)}, rows, set(), False)
+    mmi = pick(rows, "plasmodium_refs", "host_filter_minimap2")
     assert bri.estimate(mmi["ram_gb"], 3.12) > 14, "a human minimap2 index does not fit in 16 GB"
     assert mmi["fallback_archive"].endswith(".zip")
 
@@ -322,14 +349,14 @@ def test_a_job_too_big_for_the_machine_is_blocked_not_queued(genome_pkg, rows, c
 @pytest.fixture
 def tiny_pkg(tmp_path):
     """A package of one 200 bp fasta, with a manifest of just the samtools faidx row."""
-    root = tmp_path / "plasmodium_genome_refs_v1"
+    root = tmp_path / "plasmodium_refs_v1"
     fake_fasta(str(root / "genomes" / "Tiny.fasta"))
     (root / "genomes.tsv").write_text("genome\tspecies\n")
     manifest = tmp_path / "manifest.tsv"
     header = "\t".join(COLUMNS)
-    marker = row_text(package="genome_refs", artifact="package_marker", kind="marker",
+    marker = row_text(package="plasmodium_refs", artifact="package_marker", kind="marker",
                       source="genomes.tsv", notes="marker")
-    faidx = row_text(package="genome_refs", artifact="tiny_fai", kind="derived", tool="samtools faidx",
+    faidx = row_text(package="plasmodium_refs", artifact="tiny_fai", kind="derived", tool="samtools faidx",
                      threading="single", source="genomes/*.fasta", outputs="{path}.fai", out_gb="0.00001x",
                      ram_gb="0.1x", ram_gb_floor="0.05", minutes="0.1x", estimate_basis="estimated",
                      command="samtools faidx {source} --fai-idx {out}", notes="fai")
@@ -375,7 +402,7 @@ def test_a_failed_build_never_leaves_a_file_at_its_final_name(tiny_pkg, monkeypa
     # a "tool" that writes its output and then fails, the worst case for the rename-on-success rule
     row["command"] = "sh -c" + " " + shlex_quote(f"printf half > \"$1\"; exit 3")
     row["command"] += " sh {out}"
-    jobs, _ = bri.build_jobs({"genome_refs": str(root)}, rows, set(), False)
+    jobs, _ = bri.build_jobs({"plasmodium_refs": str(root)}, rows, set(), False)
     with pytest.raises(RuntimeError):
         bri.run_job(jobs[0], None)
     assert not (root / "genomes" / "Tiny.fasta.fai").exists()
@@ -412,7 +439,7 @@ def test_the_script_runs_as_a_command(tmp_path):
         ("plasmodium_blastdb", "makeblastdb"),
     ],
 )
-def test_the_shipped_commands_build_their_index_on_a_200_bp_fasta(genome_pkg, rows, artifact, tool):
+def test_the_shipped_commands_build_their_index_on_a_200_bp_fasta(tree, rows, artifact, tool):
     """The manifest's own command lines, run for real on something tiny: names, prefixes and renames.
 
     This is the check that a multi-file index is named the way its tool names it. A blast database's
@@ -420,13 +447,13 @@ def test_the_shipped_commands_build_their_index_on_a_200_bp_fasta(genome_pkg, ro
     """
     if shutil.which(tool) is None:
         pytest.skip(f"{tool} is not on the PATH")
-    code = bri.main(["--manifest", MANIFEST, "--only", f"genome_refs/{artifact}", str(genome_pkg)])
+    code = bri.main(["--manifest", MANIFEST, "--only", f"plasmodium_refs/{artifact}", str(tree)])
     assert code == 0
-    row = pick(rows, "genome_refs", artifact)
+    row = pick(rows, "plasmodium_refs", artifact)
     for template in row["outputs"].split(","):
-        made = genome_pkg / bri.expand(template, "genomes/Pf3D7.fasta")
+        made = tree / bri.expand(template, "genomes/Pf3D7.fasta")
         assert made.exists() and made.stat().st_size > 0, f"{made} was not made"
-    assert not list((genome_pkg / "genomes").glob("*building*")), "no temporary file is left behind"
+    assert not list((tree / "genomes").glob("*building*")), "no temporary file is left behind"
 
 
 # --------------------------------------------------------------------------- the salmon index
@@ -434,10 +461,10 @@ def test_the_shipped_commands_build_their_index_on_a_200_bp_fasta(genome_pkg, ro
 
 def test_the_salmon_index_is_built_from_ingredients_the_package_ships(rows):
     """It used to be shipped whole: 9.6 GB pinned to one salmon version. Now its 1.1 GB of input is."""
-    index = pick(rows, "rnaseq_refs", "salmon_index")
+    index = pick(rows, "plasmodium_refs", "salmon_index")
     assert index["kind"] == "derived"
     gentrome = index["source"]
-    ingredients = pick(rows, "rnaseq_refs", "salmon_gentrome")["source"].split(",")
+    ingredients = pick(rows, "plasmodium_refs", "salmon_gentrome")["source"].split(",")
     assert gentrome in ingredients, "the index's source has to be one of the files the package ships"
     assert index["fallback_archive"], "there has to be an archive for people who would rather download it"
     assert index["version_cmd"] == "salmon --version"
@@ -463,7 +490,7 @@ def test_tool_version_reads_a_version_and_survives_a_missing_tool(tmp_path):
 @pytest.fixture
 def stamped_pkg(tmp_path):
     """A package whose one artifact is a directory named after the version of the tool that built it."""
-    root = tmp_path / "plasmodium_genome_refs_v1"
+    root = tmp_path / "plasmodium_refs_v1"
     fake_fasta(str(root / "genomes" / "Tiny.fasta"))
     (root / "genomes.tsv").write_text("genome\tspecies\n")
     tool = tmp_path / "faketool"
@@ -483,8 +510,8 @@ def stamped_pkg(tmp_path):
     manifest.write_text(
         "\n".join([
             "\t".join(COLUMNS),
-            row_text(package="genome_refs", artifact="package_marker", kind="marker", source="genomes.tsv"),
-            row_text(package="genome_refs", artifact="stamped", kind="derived", tool=str(tool),
+            row_text(package="plasmodium_refs", artifact="package_marker", kind="marker", source="genomes.tsv"),
+            row_text(package="plasmodium_refs", artifact="stamped", kind="derived", tool=str(tool),
                      threading="single", source="genomes/Tiny.fasta", outputs="idx", out_gb="0.001",
                      ram_gb="0.1", ram_gb_floor="0.05", minutes="0.1", estimate_basis="estimated",
                      version_cmd=f"{tool} --version", fallback_archive="an_index.zip",
@@ -550,7 +577,7 @@ def test_a_command_can_name_a_second_input_under_the_package_root(stamped_pkg):
     rows = bri.load_manifest(manifest)
     row = next(r for r in rows if r["kind"] == "derived")
     row["command"] = row["command"] + " {root}/genomes/Tiny.fasta"
-    jobs, _ = bri.build_jobs({"genome_refs": str(root)}, rows, set(), False)
+    jobs, _ = bri.build_jobs({"plasmodium_refs": str(root)}, rows, set(), False)
     command = bri.run_job(jobs[0], None, dry_run=True)
     assert command[-1] == os.path.join(str(root), "genomes/Tiny.fasta")
 
@@ -565,7 +592,7 @@ def rnaseq_parts(tmp_path):
     """The files the RNA-seq package ships that the gentrome is put back together from."""
     import gzip
 
-    root = tmp_path / "plasmodium_rnaseq_refs_v1"
+    root = tmp_path / "plasmodium_refs_v1"
     root.mkdir()
     (root / "host2_genome.fasta").write_text(
         ">PF3D7_0100100.1 cdna\nACGTACGTAC\n>PF3D7_0100200.1 cdna\nTTTTGGGGCC\n"
