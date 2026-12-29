@@ -9,31 +9,28 @@ nextflow.enable.dsl = 2
     countingUniqKmersFromSetsBestSet with core-k-mer breadth). One elucidator
     speciesScreenCall over all samples then corrects the counts for each species'
     assignment rate and calls minor species (present / localized / trace).
-    See docs/design/plasmodium_species_screen.md.
 */
 
 include { FASTP_TRIM } from './modules/local/run_fastp_pf_wgs'
 include { SPECIES_SCREEN_SUBSAMPLE; SPECIES_SCREEN_COUNT; SPECIES_SCREEN_CALL } from './modules/local/species_screen'
+include { CHECK_FASTP_FAILURES } from './subworkflows/local/WGS/check_fastp_failures'
 
 
 workflow {
 
 main:
+    def missing = ['input_fastq_dir', 'outdir'].findAll { name -> params[name] == null }
+    if (missing) {
+        error "flags ${missing.collect { name -> '--' + name }.join(', ')} must be specified!"
+    }
+
     // the k-mer database from its own flag, else from --plasmodium_resource_dir
-    def resources = PlasmodiumResources.resolve(params, { path -> file(path) })
-    if (resources.errors) {
-        error "--plasmodium_resource_dir is not usable:\n  ${resources.errors.join('\n  ')}"
+    def resources = PlasmodiumResources.resolve(params, ['species_screen_db_dir'], { path -> file(path) })
+    def ref_errors = FastqPairInput.errors(params.input_fastq_dir, { path -> file(path) }) + resources.errors
+    if (ref_errors) {
+        error "Problems with the input files:\n  - ${ref_errors.join('\n  - ')}"
     }
-    def db_dir_name = resources.files.species_screen_db_dir
-    if (params.input_fastq_dir == null || params.outdir == null || db_dir_name == null) {
-        error "flags '--input_fastq_dir', '--outdir' and '--species_screen_db_dir' (or '--plasmodium_resource_dir') must be specified!"
-    }
-    def db_dir = file(db_dir_name, checkIfExists: true)
-    ['uniqueKmers.tsv.gz', 'breadthKmers_core.tsv.gz', 'matrix.tsv', 'genomeSizes.tsv'].each { name ->
-        if (!file("${db_dir}/${name}").exists()) {
-            error "--species_screen_db_dir ${db_dir} has no ${name}"
-        }
-    }
+    def db_dir = file(resources.files.species_screen_db_dir)
 
     // publish dirs are strings: a Path held in a val is hashed by mtime, which publishing changes, so -resume would rerun
     def outdir = params.outdir as String
@@ -65,9 +62,7 @@ main:
         : reads_ch
 
     fastp_ch = FASTP_TRIM(screen_reads_ch.map { sid, reads -> tuple(sid, reads, fastp_dir) })
-    fastp_ch.status
-        .filter { _sid, status -> status.text.trim().startsWith('FAIL') }
-        .subscribe { sid, _status -> log.warn "fastp failed for ${sid}, it is not screened" }
+    CHECK_FASTP_FAILURES(screen_reads_ch.map { r -> r[0] }, fastp_ch.trimmed.map { r -> r[0] }, fastp_dir)
 
     counts = SPECIES_SCREEN_COUNT(
         fastp_ch.trimmed.map { sid, r1, r2, _json -> tuple(sid, r1, r2) },

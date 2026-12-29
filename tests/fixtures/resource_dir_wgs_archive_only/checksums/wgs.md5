@@ -1,0 +1,17 @@
+b280ef840e2dad46766a0b201c35fd0e  genomes/Pf.fasta.amb
+040289307c51cea8ccc5a224018d131c  genomes/Pf.fasta.ann
+1cdabe32ecffb1158da5584287670382  genomes/Pf.fasta.bwt
+667cf129471a4c49dcab88b35ad6cc56  genomes/Pf.fasta.pac
+3ca4e10140fabdd8f069838922f662ff  genomes/Pf.fasta.sa
+5ee8ea87b2d323605408a008f49de35b  wgs_resources/final_refs.tsv
+6cff3bd523085bd3c3864678a7d273d6  wgs_resources/separation_genome/separation.fasta
+b280ef840e2dad46766a0b201c35fd0e  wgs_resources/separation_genome/separation.fasta.amb
+040289307c51cea8ccc5a224018d131c  wgs_resources/separation_genome/separation.fasta.ann
+1cdabe32ecffb1158da5584287670382  wgs_resources/separation_genome/separation.fasta.bwt
+667cf129471a4c49dcab88b35ad6cc56  wgs_resources/separation_genome/separation.fasta.pac
+3ca4e10140fabdd8f069838922f662ff  wgs_resources/separation_genome/separation.fasta.sa
+ce6beecad019fa3b85231ad6cda7a8d7  wgs_resources/separation_genome/separation_contig_labels.tsv
+df7583a2a8a45b4ab9b27fee9bdd8725  wgs_resources/species_kmer_db/breadthKmers_core.tsv.gz
+ada1ef3f602f84bb14561ee469eb0bdf  wgs_resources/species_kmer_db/genomeSizes.tsv
+5896639368e7ea743ee6a708de804964  wgs_resources/species_kmer_db/matrix.tsv
+df7583a2a8a45b4ab9b27fee9bdd8725  wgs_resources/species_kmer_db/uniqueKmers.tsv.gz

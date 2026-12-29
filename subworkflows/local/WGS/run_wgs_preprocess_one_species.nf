@@ -7,7 +7,6 @@ nextflow.enable.dsl = 2
     run_wgs_preprocess_plasmodium.nf -- reagent contaminants/mycoplasma around the host passes, then
     residual-host removal -- and only the end differs: everything that survives is mapped to the one
     reference named by --species rather than screened and split by species.
-    See docs/design/plasmodium_species_screen.md.
 */
 
 include { FASTP_TRIM } from '../../../modules/local/run_fastp_pf_wgs'
@@ -34,28 +33,7 @@ include { HOST_RESIDUAL_FILTER } from '../../../modules/local/host_residual_filt
 
 include { WGS_BUILD_FINAL_SAMPLE_SUMMARY } from "../../../modules/local/wgs_build_final_sample_summary"
 
-
-process WRITE_FASTP_FAILURE_LIST {
-
-    tag "write_fastp_failures"
-    label 'process_single'
-    publishDir { "${outdir}" }, mode: 'copy', overwrite: true, pattern: "*_failed_fastp_samples.txt"
-
-    input:
-    tuple val(sample_ids), val(outdir)
-
-
-    output:
-    path("*_failed_fastp_samples.txt")
-
-    script:
-    """
-    DATE=\$(date +%Y-%m-%d_%H-%M)
-    OUT=\${DATE}_failed_fastp_samples.txt
-
-    printf "%s\n" ${sample_ids.join(' ')} | tr ' ' '\\n' > \$OUT
-    """
-}
+include { CHECK_FASTP_FAILURES } from './check_fastp_failures'
 
 
 workflow RUN_WGS_PREPROCESS_ONE_SPECIES{
@@ -161,20 +139,7 @@ workflow RUN_WGS_PREPROCESS_ONE_SPECIES{
     fastp_ch = FASTP_TRIM(READS_CH)
     trimmed_ch = fastp_ch.trimmed
 
-    // write out failed samples if any
-    fastp_status_ch = fastp_ch.status
-    fastp_failed_ch = fastp_status_ch
-        .filter { _sid, status -> status.text.trim().startsWith('FAIL') }
-        .map { sid, _status -> sid }
-
-    // Make a single list per run; only run the writer if list is non-empty
-    fastp_failed_list_in =
-        fastp_failed_ch
-            .collect()
-            .filter { ids -> ids && ids.size() > 0 }
-            .map { ids -> tuple(ids, fastp_trim_info_dir.toString()) }
-
-    WRITE_FASTP_FAILURE_LIST(fastp_failed_list_in)
+    CHECK_FASTP_FAILURES(READS_CH.map { r -> r[0] }, trimmed_ch.map { r -> r[0] }, fastp_trim_info_dir.toString())
 
     /********************************
     * reagent contaminants and mycoplasma: pairs on the contaminant contigs of a parasites + contaminants genome are

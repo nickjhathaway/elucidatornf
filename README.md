@@ -441,6 +441,8 @@ Analyses molecular inversion probe (MIP) captures with MIPWrangler's slim pipeli
    - `overlapStatusReport.tsv`, each mip's read pairs by stitch status against its allowed statuses;
    - with contamination correction on, `contaminationReport.tsv.gz` (UMIs and reads shared with other samples and removed, for each sample and target), `contaminationSampleSummary.tsv` and `contaminationTargetSummary.tsv`.
 
+The run fails if no read pair of any sample passed, and says why pairs were dropped; `finalResults/` is still written. The usual causes are an arms file for another panel, or `ligation_arm` written the wrong way round: it has to be as it reads in R2, after the UMI. When only some samples have no passing pairs, they are listed in a warning.
+
 Sample names are the text before the first `_` of the fastq names, which need `_R1_`/`_R2_`, e.g. `<sample>_S1_R1_001.fastq.gz`. Several pairs for a sample (lanes) are analysed together.
 
 The arms file needs these columns: `mip_id`, `mip_family`, `extension_arm`, `ligation_arm`, `extension_barcode_length`, `ligation_barcode_length`, `gene_name` and `mipset`. An optional `pairOverlapStatusesAllowed` column takes comma separated statuses (`r1endsinr2`, `r1beginsinr2`, `perfectoverlap`); these replace the default of `r1endsinr2`. Mips set to `NoOverlap` are analysed as R1/R2 halves; optional `split_r1_length`/`split_r2_length` columns fix the read bases (barcode and arm included) each half is cut to.
@@ -654,11 +656,11 @@ The individual reference flags in [`conf/params/wgs_plasmodium.config`](conf/par
 [`conf/params/species_screen.config`](conf/params/species_screen.config) and
 [`conf/params/wgs.config`](conf/params/wgs.config) override the directory. A genome and its contig list have to be given together.
 
-`--wgs_host2_filter false` runs the host1 pass alone, halving the absolute host filtering. A second host genome
+By default there is one host genome. `--wgs_host2_filter true` adds a second pass against one of your own, given with
+`--wgs_host2_filter_genome_fasta_fnp` and `--wgs_host2_filter_contigs_fnp`; the reference tree has none. A second host genome
 earns its keep when the sample really carries two hosts — a mosquito midgut alongside human, or *P. vivax* from a
 monkey-passaged lab strain — or when one assembly's alternate haplotypes are not enough. For human-only samples the
-residual-host pass below covers what a second human genome would; see
-[`docs/design/plasmodium_species_screen.md`](docs/design/plasmodium_species_screen.md) (C4).
+residual-host pass below covers what a second human genome would.
 `wgs_preprocess_one_species.nf` and `wgs_host_depletion.nf` honour the same switch, and run the same
 contaminant and residual-host passes.
 
@@ -669,10 +671,15 @@ Outputs, under `--outdir`:
 | `<species>/<sample>.sorted.bam{,.bai}` | that species' reads mapped to its own reference |
 | `species_screen/counts/<sample>.species_screen.tab.txt` | per species: reads assigned and k-mer breadth, from the screen of the cleaned reads |
 | `fastp_and_filter_info/<sample>.fastp.json.gz` | fastp QC |
+| `fastp_and_filter_info/<date>_failed_fastp_samples.txt` | only when fastp failed on some samples: their names, one per line. A new file for each run, so batches can share an output directory |
 | `fastp_and_filter_info/<sample>_totalReadCounts.tsv.gz` | reads kept and filtered by every pass -- host, contaminant and residual host; the `filter` column names the pass |
 | `fastp_and_filter_info/<sample>_filteredByChrom.tsv.gz` | which contigs the filtered reads went to, same `filter` column |
 | `fastp_and_filter_info/<species>/<sample>_final_summary.tsv.gz` | one row per sample and species: fastp, host, contaminant and residual-host losses, and the final BAM's mapped percentages |
 | `host_residual_filter/<sample>_hostfilt_speciesAssignment.tsv` | pairs called parasite vs host by the residual-host pass |
+
+A sample fastp fails on, such as one with a truncated fastq, is retried once, then dropped, warned about and listed in
+`<date>_failed_fastp_samples.txt`; `-resume` tries it again. When that is every sample the run stops with an error.
+`wgs_preprocess_one_species.nf` and `plasmodium_species_screen.nf` (list in `fastp_info/`) do the same.
 
 The contaminant columns of `_final_summary.tsv.gz` are `NA` when no contaminant filter ran, and its
 `residual_host_*` columns are `NA` with `--wgs_host_residual_filter false`. The final-BAM percentages are over the
@@ -688,10 +695,9 @@ The residual-host pass runs on every sample, co-infected or not: the host passes
 genome, so host reads from the regions that cross-map to Plasmodium cannot be removed there and end up on the
 parasite reference's AT-repeat tracts. This pass scores parasite against the *unmasked* host in one alignment and
 drops only the pairs that score better as host — 22 human pairs per million leak through it while held-out Pf keeps
-99.997%. The host is human for clinical samples but needn't be. Its genome is not shipped: both halves already are,
-so `assets/plasmodium_wgs_resources/make_host_residual_genome.sh` joins the tree's `wgs_resources/separation_genome/` with an
-unmasked host genome (for human, the genome reference package's `host/T2T-CHM13v2.0.fasta`) after download. See
-[`docs/design/plasmodium_species_screen.md`](docs/design/plasmodium_species_screen.md) (C4).
+99.997%. Its genome for human samples is the `host_residual_filter` archive. For another host,
+`assets/plasmodium_wgs_resources/make_host_residual_genome.sh` joins the tree's `wgs_resources/separation_genome/` with that
+host's unmasked genome.
 
 A library sequenced over several lanes arrives as one read pair per lane.
 `--wgs_merge_same_sample_inputs true` strips `--wgs_sample_name_strip_regex` (default
@@ -713,7 +719,8 @@ nextflow run elucidatornf/wgs_preprocess_plasmodium.nf \
 The filter chain of `wgs_preprocess_one_species.nf` — contaminants around the host passes, then
 residual-host removal — with **no fastp trimming and no final mapping** (named
 `wgs_host_depletion_pf.nf` until December 2026; it maps to no parasite reference, so it never needed
-a species), for submitting data that should be raw apart from having host reads stripped.
+a species). It is mainly for uploading to the SRA, which requires human reads to be removed from non-human projects such as
+pathogen sequencing, so everything else about the reads is left as raw as possible.
 Reads that survive come back off the bams in their original orientation, with their sequence and
 quality unchanged. Their **header comment is dropped**, though: every pass routes reads through a
 bam and SAM's QNAME stops at the first whitespace, so
@@ -744,7 +751,7 @@ Outputs, under `--outdir`:
 | Path | Contents |
 | --- | --- |
 | `host_depleted_fastqs/<sample>_R{1,2}.fastq.gz` | the reads to submit |
-| `host_filter_info/host_depletion_summary.tsv.gz` | per sample: input reads, reads filtered off per host, singletons discarded, reads remaining |
+| `host_filter_info/host_depletion_summary.tsv.gz` | per sample: input reads, reads filtered off as contaminant, per host and as residual host (`NA` for the contaminant and residual-host columns when that filter is off), singletons discarded, reads remaining |
 | `host_filter_info/<sample>_filteredByChrom.tsv.gz` | which host contigs the filtered reads went to |
 | `host_filter_info/<sample>_totalReadCounts.tsv.gz` | raw counts per filter pass |
 | `host_filter_info/sample_name_key.tsv` | old → new sample name key from `--wgs_rename_tsv`; with merging on, one row per input file pair, so it also records which lanes went into which sample |

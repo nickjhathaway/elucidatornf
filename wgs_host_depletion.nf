@@ -23,26 +23,21 @@ include { RUN_WGS_HOST_DEPLETION } from './subworkflows/local/WGS/run_wgs_host_d
 workflow {
 
 main:
-    // each reference file from its own flag, else from --plasmodium_resource_dir
-    def resources = PlasmodiumResources.resolve(params, { path -> file(path) })
-    if (resources.errors) {
-        error "--plasmodium_resource_dir is not usable:\n  ${resources.errors.join('\n  ')}"
-    }
-    def ref_files = resources.files
-
     def missing = ['input_fastq_dir', 'outdir'].findAll { name -> params[name] == null }
-    missing += ['wgs_host1_filter_genome_fasta_fnp', 'wgs_host1_filter_contigs_fnp']
-        .findAll { name -> ref_files[name] == null }
     if (missing) {
-        error "flags ${missing.collect { name -> '--' + name }.join(', ')} must be specified! --plasmodium_resource_dir gives all the reference files"
+        error "flags ${missing.collect { name -> '--' + name }.join(', ')} must be specified!"
     }
 
-    // the second host genome, the contaminant filter and residual-host removal: each on unless its flag
-    // is off, and then its reference files are required
-    def opt = WgsFilterRefs.resolve(params, ref_files, { path -> file(path) })
-    if (opt.errors) {
-        error opt.errors.join('\n  ')
+    // the reference files this run needs, each from its own flag, else from --plasmodium_resource_dir
+    def resources = PlasmodiumResources.resolve(params, WgsFilterRefs.wanted(params), { path -> file(path) })
+    def ref_files = resources.files
+    def ref_errors = FastqPairInput.errors(params.input_fastq_dir, { path -> file(path) }) + resources.errors
+    if (ref_errors) {
+        error "Problems with the input files:\n  - ${ref_errors.join('\n  - ')}"
     }
+
+    // the optional passes: the second host genome, the contaminant filter and residual-host removal
+    def opt = WgsFilterRefs.resolve(params, ref_files, { path -> file(path) })
 
     // Create output directory if not exists and overwrite if it does
     def results_dir_obj = file(params.outdir)

@@ -25,6 +25,12 @@ table and the `manifest.tsv` and `md5sum.txt` the resolver reads. None of it is 
 real index - a stub never reads its inputs, so the files only have to exist, be non-empty and be
 named the way the resolvers and the fastq pairing expect. About 55 files, a few KB in all.
 
+`fastq_unreadable/` is the exception: `samp_bad`'s files are cut short, and FASTP_TRIM's stub does read its inputs, so that a test can
+see what happens to a sample fastp fails on.
+
+`resource_dir_wgs_archive_only/` is a reference tree where only the `wgs` archive was unpacked, for the errors that name a missing
+archive. `resource_dir_files_gone/` is only a manifest, for files that are listed but not there.
+
 `tests/fixtures/make_fixture.sh` rebuilds the whole directory from nothing, so what each file is for
 is readable rather than being bytes nobody can account for. It is `fixtures/` and not `data/`
 because the repo's `.gitignore` excludes every directory named `data/`.

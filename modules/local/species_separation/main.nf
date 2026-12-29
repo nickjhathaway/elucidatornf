@@ -1,4 +1,4 @@
-// Species separation for wgs_preprocess_plasmodium.nf; see docs/design/plasmodium_species_screen.md (C3)
+// Species separation for wgs_preprocess_plasmodium.nf
 
 process SPECIES_SEPARATE {
 

@@ -20,25 +20,32 @@ class ResourceManifest {
 */
 
   static final String MANIFEST = 'manifest.tsv'
+  static final String SETUP = 'setup_reference_tree.sh'
 
-  /** param -> the archive whose contents it lives in, for the "you have not downloaded X" message */
+  /**
+  * param -> the archive whose contents it lives in, for the "you have not downloaded X" message. The
+  * manifest's own third column is preferred where it has one; this is the fallback, and the list of
+  * params that are known at all -- a param not here is a typo rather than another resource's row.
+  */
   static final Map<String, String> PARAMS = [
-    // the parasite genomes, annotations, HMMs and k-mer sets: the core download
+    // the parasite genomes and annotations: the core download, which every workflow needs.
+    // The HMMs and the two k-mer collections were in core until 2026-12-28 and are now archives
+    // of their own, so an amplicon or PathWeaver run downloads 620 MB instead of 960
     plasmodium_genomes_table              : 'core',
-    plasmodium_species_table              : 'core',
-    multigene_kmer_sets_dir               : 'core',
+    plasmodium_species_table              : 'wgs',
+    multigene_kmer_sets_dir               : 'multigene',
     pf_drug_resistant_positions_fnp       : 'core',
     rnaseq_joint_quant_gene_sets_fnp      : 'core',
-    hmm_vars                              : 'core',
-    hmm_vars_intron1                      : 'core',
-    hmm_vars_protein                      : 'core',
-    hmm_vars_subdomains                   : 'core',
-    hmm_vars_subdomains_protein           : 'core',
-    hmm_rifins                            : 'core',
-    hmm_stevors                           : 'core',
-    hmm_surfins                           : 'core',
-    rnaseq_kmer_filter_table_fnp          : 'core',
-    rnaseq_kmer_sort_table_fnp            : 'core',
+    hmm_vars                              : 'multigene',
+    hmm_vars_intron1                      : 'multigene',
+    hmm_vars_protein                      : 'multigene',
+    hmm_vars_subdomains                   : 'multigene',
+    hmm_vars_subdomains_protein           : 'multigene',
+    hmm_rifins                            : 'multigene',
+    hmm_stevors                           : 'multigene',
+    hmm_surfins                           : 'multigene',
+    rnaseq_kmer_filter_table_fnp          : 'rnaseq_kmers',
+    rnaseq_kmer_sort_table_fnp            : 'rnaseq_kmers',
 
     // the host and reagent-contaminant filters, shared by the WGS and RNA-seq workflows
     wgs_host1_filter_genome_fasta_fnp     : 'host_filter',
@@ -59,9 +66,10 @@ class ResourceManifest {
     species_separation_contig_labels_fnp  : 'wgs',
     pf_vqsr_resources_dir                 : 'wgs',
 
-    // built after download by make_host_residual_genome.sh, so it is in no archive
-    wgs_host_residual_filter_genome_fasta_fnp : 'built locally',
-    wgs_host_residual_filter_contig_labels_fnp: 'built locally',
+    // its own archive since 2026-12-28: it is shipped rather than built, because
+    // make_host_residual_genome.sh needs the unmasked host genome from the human archive
+    wgs_host_residual_filter_genome_fasta_fnp : 'host_residual_filter',
+    wgs_host_residual_filter_contig_labels_fnp: 'host_residual_filter',
 
     // RNA-seq-only resources
     rnaseq_host2_filter_genome_fasta_fnp  : 'rnaseq',
@@ -84,11 +92,14 @@ class ResourceManifest {
   * its own; rows for other resources are still validated, since a typo anywhere is worth reporting.
   */
   static Map read(Path root, Collection<String> want) {
+    if( !Files.isDirectory(root) )
+      return [paths: [:], rows: [:], archives: [:], errors: ["the reference directory does not exist: ${root}".toString()]]
     def manifest = root.resolve(MANIFEST)
     if( !Files.isRegularFile(manifest) )
-      return [paths: [:], rows: [:], errors: ["${root} has no ${MANIFEST}".toString()]]
+      return [paths: [:], rows: [:], archives: [:], errors: ["${root} has no ${MANIFEST}: unpack the archives of the reference tree there and run ${SETUP}, which writes it".toString()]]
 
     def rows = [:]
+    def archives = [:]
     def errors = []
     manifest.readLines().each { line ->
       if( !line.trim() || line.startsWith('#') || line.startsWith('param\t') ) return
@@ -99,32 +110,29 @@ class ResourceManifest {
       }
       def param = cols[0].trim()
       if( !PARAMS.containsKey(param) ) errors << "${manifest}: unknown param ${param}".toString()
-      else rows[param] = cols[1].trim()
+      else {
+        rows[param] = cols[1].trim()
+        if( cols.size() > 2 && cols[2].trim() ) archives[param] = cols[2].trim()
+      }
     }
 
     def paths = [:]
     want.each { param -> if( rows.containsKey(param) ) paths[param] = root.resolve(rows[param]).toString() }
-    return [paths: paths, rows: rows, errors: errors]
+    return [paths: paths, rows: rows, archives: archives, errors: errors]
   }
 
-  /**
-  * The params a run needs whose files are not in the tree, worded with the archive that carries them,
-  * so "no such file" becomes "that is in the host_filter archive, which is not unpacked here".
-  * Takes the relative rows read above, not resolved paths, so the root's own filesystem does the
-  * resolving (a Nextflow path need not be on the default one).
-  */
-  static List<String> missing(Path root, Map<String, String> rows) {
-    def byArchive = [:].withDefault { [] }
-    rows.each { param, relative ->
-      if( relative == null ) return
-      def f = root.resolve(relative)
-      def there = Files.isDirectory(f) || (Files.isRegularFile(f) && Files.size(f) > 0)
-      if( !there ) byArchive[PARAMS[param] ?: 'unknown'] << param
-    }
-    return byArchive.collect { archive, params ->
-      archive == 'built locally'
-        ? "${params.join(', ')}: not built yet in ${root}; build it with make_host_residual_genome.sh".toString()
-        : "${params.join(', ')}: not in ${root}; unpack the ${archive} archive of the reference tree there".toString()
-    }
+  /** The archive a param's file is in: the tree's own manifest when it has the row, else the list above */
+  static String archiveOf(String param, Map archives = [:]) {
+    return archives[param] ?: PARAMS[param]
+  }
+
+  /** What to do about files of an archive that are not in the tree */
+  static String unpackHint(String archive) {
+    return "unpack the ${archive} archive of the reference tree there and run its ${SETUP} again".toString()
+  }
+
+  /** A file with something in it, or a directory */
+  static boolean present(Path f) {
+    return Files.isDirectory(f) || (Files.isRegularFile(f) && Files.size(f) > 0)
   }
 }

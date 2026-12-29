@@ -1,4 +1,4 @@
-// Residual-host removal for wgs_preprocess_plasmodium.nf; see docs/design/plasmodium_species_screen.md (C4)
+// Residual-host removal for wgs_preprocess_plasmodium.nf
 
 // The host passes are absolute: a pair is removed when it maps to a cross-masked host genome. The host regions
 // that cross-map to Plasmodium are N in that genome, so host reads from them cannot be removed there, and they

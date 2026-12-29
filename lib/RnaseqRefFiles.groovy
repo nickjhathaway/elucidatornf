@@ -53,12 +53,22 @@ class RnaseqRefFiles {
   * Returns [paths: param -> Path, errors: [...]].
   */
   static Map readManifest(Path refDir) {
-    if( refDir == null || !Files.isDirectory(refDir) ) return [paths: [:], errors: []]
-    if( !Files.isRegularFile(refDir.resolve(ResourceManifest.MANIFEST)) ) return [paths: [:], errors: []]
+    if( refDir == null ) return [paths: [:], errors: []]
     def read = ResourceManifest.read(refDir, ResourceManifest.PARAMS.keySet())
     def paths = [:]
     read.paths.each { param, path -> paths[param] = refDir.resolve(read.rows[param]) }
     return [paths: paths, errors: read.errors]
+  }
+
+  /** A directory without a usable manifest: resolve() reports that once, instead of every file it can't find */
+  private static boolean unreadable(Path refDir, Map manifest) {
+    return refDir != null && !manifest.paths
+  }
+
+  /** What to do about a file the reference tree does not have: which archive to unpack */
+  static String archiveHint(String param) {
+    def archive = ResourceManifest.archiveOf(param)
+    return archive ? ResourceManifest.unpackHint(archive) : 'add one'
   }
 
   /**
@@ -80,10 +90,8 @@ class RnaseqRefFiles {
     def sources = [:]
     def errors = []
     def refDir = params.rnaseq_ref_files_dir ? toPath(params.rnaseq_ref_files_dir.toString()) : null
-    if( refDir != null && !Files.isDirectory(refDir) )
-      errors << "--rnaseq_ref_files_dir is not a directory: ${refDir}"
     def manifest = readManifest(refDir as Path)
-    errors.addAll(manifest.errors)
+    errors.addAll(manifest.errors.collect { problem -> "--rnaseq_ref_files_dir: ${problem}".toString() })
 
     REQUIRED.each { param ->
       def flagValue = params[param]
@@ -95,8 +103,9 @@ class RnaseqRefFiles {
         files[param] = manifest.paths[param]
         sources[param] = "--rnaseq_ref_files_dir (${refDir.relativize(manifest.paths[param] as Path)})"
       }
+      else if( unreadable(refDir as Path, manifest) ) return
       else if( refDir != null ) {
-        errors << "${refDir} has no ${param} row in its ${ResourceManifest.MANIFEST}: add one, or give --${param}".toString()
+        errors << "${refDir} has no ${param} row in its ${ResourceManifest.MANIFEST}: ${archiveHint(param)}, or give --${param}".toString()
       }
       else {
         errors << "no ${param} given: set --rnaseq_ref_files_dir or --${param}".toString()
@@ -133,13 +142,17 @@ class RnaseqRefFiles {
     def missing = SALMON_BUILD.findAll { param -> !files[param] }
     if( wanted && !missing.isEmpty() && missing.size() < SALMON_BUILD.size() )
       errors << ("the salmon index can only be rebuilt from both the gentrome and the decoy list; missing: " +
-                 missing.join(', ')).toString()
+                 "${missing.join(', ')}. For a reference tree, ${archiveHint(missing[0])}; or give the flag, or go without " +
+                 "the rebuild with --rnaseq_salmon_index_rebuild false").toString()
     files.each { param, f ->
       if( !Files.isRegularFile(f) ) errors << "${param} does not exist: ${f}".toString()
       else if( Files.size(f) == 0 ) errors << "${param} is empty: ${f}".toString()
     }
 
-    def enabled = wanted && missing.isEmpty() && errors.isEmpty()
+    // a tree without its index gets one built, but an index named by its own flag is meant to be there: with the
+    // rebuild off, validate() reports it
+    def indexGone = params.rnaseq_salmon_index && !Files.exists(toPath(params.rnaseq_salmon_index.toString()) as Path)
+    def enabled = wanted && !indexGone && missing.isEmpty() && errors.isEmpty()
     return [enabled: enabled, files: files, sources: sources, errors: errors]
   }
 
@@ -159,16 +172,18 @@ class RnaseqRefFiles {
   * Inputs of the joint quant of the PathWeaver contigs, which runs when --rnaseq_joint_quant is on and
   * there are PathWeaver sets. Returns [enabled, files: param -> Path, sources, hmms: set -> Path, errors].
   * HMMs come from --rnaseq_joint_quant_hmms ('<set>:<file>,...'), otherwise the manifest's hmm_<set> row
-  * for each set that has one; sets without one get no domains. The gene sets come from their flag, else
+  * for each set that has one; sets without one get no domains, and hmms_missing says which of them the
+  * packaged tree has a model for that isn't unpacked. The gene sets come from their flag, else
   * the manifest's rnaseq_joint_quant_gene_sets_fnp row, else the pipeline default.
   */
   static Map resolveJointQuant(Map params, List<String> sets, String defaultGeneSets, Closure toPath) {
     def files = [:]
     def sources = [:]
     def hmms = [:]
+    def hmms_missing = []
     def errors = []
     def enabled = params.rnaseq_joint_quant.toString().toBoolean() && !sets.isEmpty()
-    if( !enabled ) return [enabled: false, files: files, sources: sources, hmms: hmms, errors: errors]
+    if( !enabled ) return [enabled: false, files: files, sources: sources, hmms: hmms, hmms_missing: hmms_missing, errors: errors]
 
     def refDir = params.rnaseq_ref_files_dir ? toPath(params.rnaseq_ref_files_dir.toString()) as Path : null
     def manifest = readManifest(refDir)
@@ -182,8 +197,8 @@ class RnaseqRefFiles {
         sources[param] = "--rnaseq_ref_files_dir (${refDir.relativize(manifest.paths[param] as Path)})"
       }
     }
-    if( !files.rnaseq_pf_genome_fnp )
-      errors << "the joint quant needs the Pf genome (salmon decoys): give it a rnaseq_pf_genome_fnp row in the reference tree's ${ResourceManifest.MANIFEST} (genomes/Pf3D7.fasta serves), set --rnaseq_pf_genome_fnp, or turn it off with --rnaseq_joint_quant false".toString()
+    if( !files.rnaseq_pf_genome_fnp && !unreadable(refDir, manifest) )
+      errors << "the joint quant needs the Pf genome (salmon decoys), rnaseq_pf_genome_fnp. For a reference tree, ${archiveHint('rnaseq_pf_genome_fnp')}; or give --rnaseq_pf_genome_fnp, or turn the joint quant off with --rnaseq_joint_quant false".toString()
     if( !files.rnaseq_pf_transcripts_fnp )
       sources.rnaseq_pf_transcripts_fnp = 'the host2 FASTA sequences not listed in the host2 contigs file'
 
@@ -217,8 +232,10 @@ class RnaseqRefFiles {
       // hmm_<set> rows of the tree's manifest, so an HMM is found by what it is for rather than by being
       // named hmm_<set>.txt; a set with no row simply gets no domains
       sets.each { set ->
-        def found = manifest.paths["hmm_${set}".toString()]
+        def param = "hmm_${set}".toString()
+        def found = manifest.paths[param]
         if( found != null && Files.isRegularFile(found as Path) ) hmms[set] = found
+        else if( refDir != null && ResourceManifest.PARAMS.containsKey(param) ) hmms_missing << set
       }
     }
 
@@ -231,7 +248,7 @@ class RnaseqRefFiles {
     }
     check('rnaseq_joint_quant_gene_sets_fnp', files.rnaseq_joint_quant_gene_sets_fnp as Path) { Path f -> checkGeneSets(f, sets) }
     hmms.each { set, f -> check("${set} HMM", f as Path) { Path p -> checkHmm(p) } }
-    return [enabled: true, files: files, sources: sources, hmms: hmms, errors: errors]
+    return [enabled: true, files: files, sources: sources, hmms: hmms, hmms_missing: hmms_missing, errors: errors]
   }
 
   static String describeJointQuant(Map jq) {
@@ -240,6 +257,8 @@ class RnaseqRefFiles {
       "  ${param}: ${jq.files[param] ?: ''}  [${jq.sources[param]}]".toString()
     }
     lines << "  joint quant domain HMMs: ${jq.hmms ? jq.hmms.collect { set, f -> "${set}=${f}" }.join(', ') : 'none'}".toString()
+    if( jq.hmms_missing )
+      lines << "  WARNING: no HMM for ${jq.hmms_missing.join(', ')}, their contigs get no domains: ${archiveHint("hmm_${jq.hmms_missing[0]}".toString())}, or give --rnaseq_joint_quant_hmms".toString()
     return lines.join('\n')
   }
 
@@ -267,10 +286,9 @@ class RnaseqRefFiles {
       }
     }
     def missing = CONTAM.findAll { param -> !files[param] }
-    if( !missing.isEmpty() )
+    if( !missing.isEmpty() && !unreadable(refDir, manifest) )
       errors << ("the contaminant filter needs " + missing.collect { param -> "--${param}" }.join(' and ') +
-                 "; the reference tree's contam_filter/ holds the genome and contig list that serve here, the" +
-                 " same files the WGS workflows use -- give them manifest rows, or turn the filter off with" +
+                 ", or for a reference tree given as --rnaseq_ref_files_dir, ${archiveHint(missing[0])}; or turn the filter off with" +
                  " --rnaseq_contam_filter false").toString()
     return [enabled: true, files: files, sources: sources, errors: errors]
   }
@@ -281,8 +299,19 @@ class RnaseqRefFiles {
     def genome = contam.files.rnaseq_contam_filter_genome_fasta_fnp as Path
     def contigs = contam.files.rnaseq_contam_filter_contigs_fnp as Path
     if( genome == null || contigs == null ) return []   // already reported by resolveContam
-    return checkGenomeFasta(genome, 'contaminant filter') +
-           checkContigsInGenome(contigs, genome, 'contaminant filter')
+    return checkGenomeFasta(genome, 'contaminant filter').collect { problem ->
+        located(problem, 'rnaseq_contam_filter_genome_fasta_fnp', contam.files, contam.sources) } +
+      checkContigsInGenome(contigs, genome, 'contaminant filter').collect { problem ->
+        located(problem, 'rnaseq_contam_filter_contigs_fnp', contam.files, contam.sources) }
+  }
+
+  /** A problem with a file, where the file came from, and for one missing from the reference tree how to get it */
+  private static String located(String problem, String param, Map files, Map sources) {
+    def fromTree = !sources[param].toString().startsWith("--${param}")
+    def fix = ''
+    if( fromTree && problem.contains('missing its') ) fix = "\n      fix: run the reference tree's ${ResourceManifest.SETUP}, which builds the indexes"
+    else if( fromTree && !Files.exists(files[param] as Path) ) fix = "\n      fix: ${archiveHint(param)}, or give --${param}"
+    return "${param}: ${problem}\n      file: ${files[param]}\n      from: ${sources[param]}${fix}".toString()
   }
 
   static String describeContam(Map contam) {
@@ -340,7 +369,7 @@ class RnaseqRefFiles {
       def f = files[param] as Path
       if( f == null ) return
       try {
-        test(f).each { problem -> errors << "${problem}\n      file: ${f}\n      from: ${sources[param]}".toString() }
+        test(f).each { problem -> errors << located(problem.toString(), param, files, sources) }
       }
       catch( Exception e ) {
         errors << "could not read ${f} (from ${sources[param]}): ${e.message}".toString()

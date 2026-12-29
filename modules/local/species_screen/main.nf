@@ -1,4 +1,4 @@
-// Plasmodium species k-mer screen (plasmodium_species_screen.nf); see docs/design/plasmodium_species_screen.md
+// Plasmodium species k-mer screen (plasmodium_species_screen.nf)
 
 process SPECIES_SCREEN_SUBSAMPLE {
 

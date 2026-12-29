@@ -2,21 +2,36 @@
 set -euo pipefail
 # Write one zip per archive of a built reference tree.
 #
-#   make_archives.sh <reference tree root> <archive dir> [archive ...]
+#   make_archives.sh [-n name] <reference tree root> <archive dir> [archive ...]
 #
-# Every zip holds the same top directory -- the root's own name -- so unzipping any subset of them in one
+#   -n  the name the zips are prefixed with and the top directory they unpack into (default: the root
+#       directory's own name). The published archives use the tree's full name rather than its bare version
+#       directory, so `plasmodium_refs/v1` is packed as plasmodium_refs_v1_core.zip and unpacks into
+#       plasmodium_refs_v1/ -- a downloaded `v1/` says nothing about what it is.
+#
+# Every zip holds the same top directory -- that name -- so unzipping any subset of them in one
 # parent assembles the tree, with no instructions to follow and nothing to put in the right place by hand.
 # An archive's file list is its checksums/<archive>.md5, which is what the builder verified, plus the
 # master manifest and the root README, which every archive carries so a partial download still explains
 # itself and still reports what is missing.
 
-ROOT=${1:?usage: make_archives.sh <reference tree root> <archive dir> [archive ...]}
-ARCHIVE_DIR=${2:?usage: make_archives.sh <reference tree root> <archive dir> [archive ...]}
+usage="usage: make_archives.sh [-n name] <reference tree root> <archive dir> [archive ...]"
+NAME=
+while getopts "n:h" opt; do
+  case $opt in
+    n) NAME=$OPTARG ;;
+    h) sed -n '2,16s/^# \{0,1\}//p' "$0"; exit 0 ;;
+    *) echo "$usage" >&2; exit 1 ;;
+  esac
+done
+shift $((OPTIND - 1))
+ROOT=${1:?$usage}
+ARCHIVE_DIR=${2:?$usage}
 shift 2
 ROOT=$(cd "$ROOT" && pwd)
 mkdir -p "$ARCHIVE_DIR"
 ARCHIVE_DIR=$(cd "$ARCHIVE_DIR" && pwd)
-name=$(basename "$ROOT")
+name=${NAME:-$(basename "$ROOT")}
 archives=("$@")
 [ ${#archives[@]} -gt 0 ] || archives=($(cd "$ROOT/checksums" && ls *.md5 | sed 's/\.md5$//'))
 

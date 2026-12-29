@@ -26,7 +26,7 @@
 # labelled host rather than silently dropped.
 #
 # The host does not have to be human -- mosquito midgut WGS would use a mosquito genome here -- which is why the
-# label is `host`. See docs/design/plasmodium_species_screen.md (C4).
+# label is `host`.
 set -euo pipefail
 
 SEP= ; SEP_LABELS= ; HOST= ; OUT_DIR= ; THREADS=4 ; DO_INDEX=1 ; EXTRA_HOST=()

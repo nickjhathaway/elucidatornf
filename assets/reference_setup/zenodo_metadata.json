@@ -1,0 +1,130 @@
+{
+  "_comment": [
+    "Deposit metadata for the plasmodium_refs reference tree, for zenodo_upload.py --metadata.",
+    "Fill in creators before uploading; the script refuses to send CHANGEME. License ids come from",
+    "https://zenodo.org/api/vocabularies/licenses -- cc-by-4.0 is Creative Commons Attribution 4.0",
+    "International. Keys beginning with an underscore are ignored by Zenodo.",
+    "related_identifiers carries the 14 DOIs in references.bib (one entry, the NCBI accession, has none) as isDerivedFrom, plus the pipeline repository as isSupplementTo."
+  ],
+  "metadata": {
+    "upload_type": "dataset",
+    "title": "Plasmodium reference tree v1: genomes, host and contaminant filters, and screening resources for the elucidatornf pipelines",
+    "version": "v1",
+    "language": "eng",
+    "access_right": "open",
+    "license": "cc-by-4.0",
+    "creators": [
+      {
+        "name": "CHANGEME, Family name first",
+        "affiliation": "CHANGEME",
+        "orcid": "0000-0000-0000-0000"
+      }
+    ],
+    "keywords": [
+      "Plasmodium falciparum",
+      "Plasmodium vivax",
+      "Plasmodium knowlesi",
+      "malaria",
+      "whole genome sequencing",
+      "reference genome",
+      "host depletion",
+      "species identification",
+      "k-mer",
+      "bioinformatics pipeline"
+    ],
+    "description": "<p>The reference data the <a href=\"https://github.com/nickjhathaway/elucidatornf\">elucidatornf</a> <em>Plasmodium</em> pipelines read: one nested tree that the WGS, RNA-seq, amplicon and primer-design workflows all point at with a single <code>--genome_ref_dir</code>.</p><p>It holds the six human-infecting <em>Plasmodium</em> species' reference genomes and annotations with their organelles re-oriented onto a common origin; cross-masked host-filter genomes that remove human reads without taking <em>Plasmodium</em> reads with them; a reagent-contaminant filter covering 25 bacteria, ten <em>Staphylococcus</em> species and four mycoplasmas; a residual-host filter for what the masked genomes leave behind; a 31-mer database that calls which species a sample contains and assigns individual read pairs to them; GATK VQSR resources for <em>P. falciparum</em>; and the RNA-seq transcriptome filter, salmon gentrome and single-cell reference.</p><p><strong>What to download.</strong> Each archive unpacks into one <code>plasmodium_refs_v1/</code> directory, so unzipping any subset of them in one parent assembles the tree. Start with <code>plasmodium_refs_v1_core.zip</code>, which carries the README, the provenance notes, the references and <code>setup_reference_tree.sh</code>; add whichever of the others the workflows you run need. Then run <code>setup_reference_tree.sh</code>, which checks every file against the checksums it shipped with and builds the indexes that are not here.</p><p><strong>Why the indexes are not here.</strong> The bwa, minimap2 and salmon indexes are rebuilt after download rather than shipped: they are more bytes than everything else together, and salmon and bwa both refuse an index written by a different version of themselves, so most users would have to rebuild them anyway.</p><p><strong>Provenance.</strong> Every genome's source, accession and build date is in <code>genome_sources.tsv</code> and <code>PROVENANCE.md</code>, and the papers the assemblies come from are in <code>references.bib</code>. Nothing here is a new assembly; the contribution is the masking, the filtering sets, the screening database and the reproducible build.</p>",
+    "related_identifiers": [
+      {
+        "identifier": "https://github.com/nickjhathaway/elucidatornf",
+        "relation": "isSupplementTo",
+        "resource_type": "software",
+        "scheme": "url"
+      },
+      {
+        "identifier": "10.1038/nature01097",
+        "relation": "isDerivedFrom",
+        "resource_type": "publication-article",
+        "scheme": "doi"
+      },
+      {
+        "identifier": "10.12688/wellcomeopenres.14571.1",
+        "relation": "isDerivedFrom",
+        "resource_type": "publication-article",
+        "scheme": "doi"
+      },
+      {
+        "identifier": "10.12688/wellcomeopenres.9876.1",
+        "relation": "isDerivedFrom",
+        "resource_type": "publication-article",
+        "scheme": "doi"
+      },
+      {
+        "identifier": "10.1186/s12864-023-09707-5",
+        "relation": "isDerivedFrom",
+        "resource_type": "publication-article",
+        "scheme": "doi"
+      },
+      {
+        "identifier": "10.1172/jci.insight.152465",
+        "relation": "isDerivedFrom",
+        "resource_type": "publication-article",
+        "scheme": "doi"
+      },
+      {
+        "identifier": "10.1038/nature21038",
+        "relation": "isDerivedFrom",
+        "resource_type": "publication-article",
+        "scheme": "doi"
+      },
+      {
+        "identifier": "10.1038/s41598-024-54382-5",
+        "relation": "isDerivedFrom",
+        "resource_type": "publication-article",
+        "scheme": "doi"
+      },
+      {
+        "identifier": "10.1038/nature07306",
+        "relation": "isDerivedFrom",
+        "resource_type": "publication-article",
+        "scheme": "doi"
+      },
+      {
+        "identifier": "10.1093/nar/gkad1003",
+        "relation": "isDerivedFrom",
+        "resource_type": "publication-article",
+        "scheme": "doi"
+      },
+      {
+        "identifier": "10.1126/science.abj6987",
+        "relation": "isDerivedFrom",
+        "resource_type": "publication-article",
+        "scheme": "doi"
+      },
+      {
+        "identifier": "10.1038/s41586-023-06457-y",
+        "relation": "isDerivedFrom",
+        "resource_type": "publication-article",
+        "scheme": "doi"
+      },
+      {
+        "identifier": "10.1101/gr.213611.116",
+        "relation": "isDerivedFrom",
+        "resource_type": "publication-article",
+        "scheme": "doi"
+      },
+      {
+        "identifier": "10.1128/genomea.00265-15",
+        "relation": "isDerivedFrom",
+        "resource_type": "publication-article",
+        "scheme": "doi"
+      },
+      {
+        "identifier": "10.1371/journal.pcbi.1000933",
+        "relation": "isDerivedFrom",
+        "resource_type": "publication-article",
+        "scheme": "doi"
+      }
+    ],
+    "notes": "Built and verified on 2026-12; see PROVENANCE.md in the core archive for how each file was made and what was checked."
+  }
+}

@@ -1,0 +1,79 @@
+nextflow_pipeline {
+
+    name "rnaseq_process_pf"
+    script "../rnaseq_process_pf.nf"
+    tag 'rnaseq'
+    tag 'pipeline'
+
+    test("every archive that was never unpacked is named") {
+
+        options "-stub"
+
+        when {
+            params {
+                input_fastq_dir      = "${projectDir}/tests/fixtures/fastq"
+                rnaseq_ref_files_dir = "${projectDir}/tests/fixtures/resource_dir_wgs_archive_only"
+                outdir               = "${outputDir}"
+            }
+        }
+
+        then {
+            def said = workflow.stdout.join('\n') + workflow.errorReport
+            assertAll(
+                { assert workflow.failed },
+                { assert workflow.trace.tasks().size() == 0 },
+                { assert said.contains('unpack the host_filter archive') },
+                { assert said.contains('unpack the rnaseq archive') },
+                { assert said.contains('unpack the rnaseq_kmers archive') },
+                { assert said.contains('unpack the core archive') }
+            )
+        }
+    }
+
+    test("a reference directory that is not there is reported once") {
+
+        options "-stub"
+
+        when {
+            params {
+                input_fastq_dir      = "${projectDir}/tests/fixtures/fastq"
+                rnaseq_ref_files_dir = '/no/such/dir'
+                outdir               = "${outputDir}"
+            }
+        }
+
+        then {
+            def said = workflow.stdout.join('\n') + workflow.errorReport
+            assertAll(
+                { assert workflow.failed },
+                { assert workflow.trace.tasks().size() == 0 },
+                { assert said.contains('the reference directory does not exist: /no/such/dir') },
+                { assert !said.contains('unpack the') }
+            )
+        }
+    }
+
+    test("a salmon index given by flag has to be there") {
+
+        options "-stub"
+
+        when {
+            params {
+                input_fastq_dir      = "${projectDir}/tests/fixtures/fastq"
+                rnaseq_ref_files_dir = "${projectDir}/tests/fixtures/resource_dir_wgs_archive_only"
+                rnaseq_salmon_index  = '/no/such/index'
+                outdir               = "${outputDir}"
+            }
+        }
+
+        then {
+            def said = workflow.stdout.join('\n') + workflow.errorReport
+            assertAll(
+                { assert workflow.failed },
+                { assert workflow.trace.tasks().size() == 0 },
+                { assert said.contains('salmon index directory does not exist') }
+            )
+        }
+    }
+
+}

@@ -12,3 +12,6 @@ null/
 # nf-test
 .nf-test/
 .nf-test.log
+
+# working notes: kept locally, not published
+docs/design/

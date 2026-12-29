@@ -13,7 +13,7 @@ Two corrections, both aimed at telomeric repeat, which carries no species inform
      assembly wins pure-repeat reads by curation accident rather than by homology.
 
 A read that is part unique sequence and part heptamer still aligns by its unique anchor, so telomere
-healing events stay visible; see docs/design/plasmodium_species_screen.md.
+healing events stay visible.
 
 Usage:
   clean_separation_genome.py --in-fasta IN.fasta --in-labels IN_contig_labels.tsv \

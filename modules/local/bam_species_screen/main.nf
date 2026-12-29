@@ -1,4 +1,4 @@
-// Species screen of Pf-mapped BAMs (wgs_bam_species_screen.nf); see docs/design/plasmodium_species_screen.md
+// Species screen of Pf-mapped BAMs (wgs_bam_species_screen.nf)
 
 // Pf-like and organelle pairs are only counted; the rest are written as fastq for SPECIES_SCREEN_COUNT
 process BAM_SCREEN_EXTRACT {

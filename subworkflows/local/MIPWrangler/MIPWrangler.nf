@@ -223,6 +223,24 @@ The read length decides which mips can be stitched and how the halves of the one
         .collect()
     MIPWRANGLER_MERGE_BATCHES(batch_files_ch, stats_files_ch, mip_arms_fnps, meta_fnp, final_results_dir.toString())
 
+    //
+    // MIPWrangler finishes normally when no reads pass, e.g. with another panel's arms file, so check that some did.
+    // After the merge, so the tables that say why are written
+    //
+    MIPWRANGLER_MERGE_BATCHES.out.sample_stats
+        .combine(MIPWRANGLER_MERGE_BATCHES.out.target_stats)
+        .subscribe { sample_stats, target_stats ->
+            def summary = MipRunCheck.summarize(sample_stats, target_stats)
+            def problem = MipRunCheck.problem(summary, final_results_dir.toString())
+            if (problem) {
+                error problem
+            }
+            def warning = MipRunCheck.warning(summary)
+            if (warning) {
+                log.warn warning
+            }
+        }
+
     workflow.onComplete = {
         completionSummary(params.monochrome_logs)
     }

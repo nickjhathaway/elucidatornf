@@ -14,7 +14,8 @@
 #
 # Every archive of the tree carries its own checksums/<archive>.md5, so this checks whatever was
 # unpacked and leaves out what was not -- a download of just the core archive is not reported as a
-# tree with files missing. Index files listed but absent are built rather than complained about.
+# tree with files missing. Index files listed but absent are built rather than complained about; the
+# exception is the salmon index, which is reported at the end for build_reference_indexes.py to make.
 #
 # Needs bwa and minimap2 on the PATH, and for the genome indexing also elucidator, makeblastdb,
 # bowtie2-build and samtools; best the versions the workflows map with, so run it in their container
@@ -65,15 +66,23 @@ log "manifest.tsv: $(($(wc -l < manifest.tsv) - 1)) params from ${#manifests[@]}
 if command -v md5sum > /dev/null; then md5() { md5sum < "$1" | cut -d' ' -f1; }
 else md5() { command md5 -q "$1"; }; fi
 is_index() { case $1 in *.bwt|*.sa|*.pac|*.amb|*.ann|*.mmi) true ;; *) false ;; esac; }
+# The salmon index is also an index -- make_archives.sh puts it in the same <tree>_rnaseq_indexes.zip --
+# but this script does not build it: salmon writes it into a version-named directory, so a rebuild with a
+# different salmon changes the paths and every checksum row for it, which build_reference_indexes.py knows
+# how to do and this does not. Missing, it is reported at the end instead of failing the check.
+is_salmon_index() { case $1 in */salmon_index*/*) true ;; *) false ;; esac; }
 # the list a file is checksummed in, so a rebuilt index is recorded where it belongs
 list_of() { grep -l "  $1\$" "${lists[@]}" | head -1; }
 
 log "checking $PWD: $(basename -a "${lists[@]}" | sed 's/\.md5$//' | tr '\n' ' ')"
 bad=0
 to_build=()
+needs_builder=()
 while read -r sum f; do
   if [ ! -s "$f" ]; then
-    if is_index "$f"; then to_build+=("$f"); else echo "missing: $f" >&2; bad=1; fi
+    if is_index "$f"; then to_build+=("$f")
+    elif is_salmon_index "$f"; then needs_builder+=("$f")
+    else echo "missing: $f" >&2; bad=1; fi
   elif [ "$(md5 "$f")" != "$sum" ]; then
     echo "damaged (does not match its checksum list): $f" >&2; bad=1
   fi
@@ -159,6 +168,8 @@ if [ $GENOME_INDEX = 1 ] && [ -d genomes ]; then
   done
   [ $bad = 0 ] || exit 1
 
+  log "the 2bit, bowtie2, bwa, blast and fai indexes of $(ls genomes/*.fasta | wc -l | tr -d ' ') genomes are ready"
+
   # the unmasked host genomes need only what read QC and primer design use: a blast database and a .2bit
   index_host() {
     local g=${1%.fasta} name
@@ -180,4 +191,9 @@ if [ $GENOME_INDEX = 1 ] && [ -d genomes ]; then
   fi
 fi
 
-log "complete: ${#to_build[@]} index files built"
+if [ ${#needs_builder[@]} -gt 0 ]; then
+  log "not built here: ${#needs_builder[@]} salmon index files. Either unpack <tree>_rnaseq_indexes.zip, or
+  build them with the salmon that will quantify:
+    reference_setup/build_reference_indexes.py --only plasmodium_refs/salmon_index $PWD"
+fi
+log "complete: ${#to_build[@]} other index files built"

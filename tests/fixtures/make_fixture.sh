@@ -12,8 +12,8 @@ set -euo pipefail
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 cd "$HERE"
 
-rm -rf fastq fastq_lanes resource_dir_stub
-mkdir -p fastq fastq_lanes resource_dir_stub/host_filter_genomes resource_dir_stub/genomes
+rm -rf fastq fastq_lanes fastq_unreadable resource_dir_stub resource_dir_wgs_archive_only resource_dir_files_gone
+mkdir -p fastq fastq_lanes fastq_unreadable resource_dir_stub/host_filter_genomes resource_dir_stub/genomes
 
 # two samples, so a test sees the per-sample fan-out rather than a single task
 for s in samp_a samp_b; do
@@ -36,6 +36,13 @@ for lane in S1_L001 S3_L002; do
             | gzip -n > "fastq_lanes/samp_c_${lane}_R${m}_001.fastq.gz"
     done
 done
+
+# a readable sample beside one whose files are cut short, which FASTP_TRIM's stub fails on as fastp would
+for m in 1 2; do
+    cp "fastq/samp_a_R${m}.fastq.gz" fastq_unreadable/
+    head -c 30 "fastq/samp_b_R${m}.fastq.gz" > "fastq_unreadable/samp_bad_R${m}.fastq.gz"
+done
+echo samp_bad > fastq_unreadable/only_samp_bad.txt
 
 cd resource_dir_stub
 
@@ -123,8 +130,7 @@ mkdir -p manifests checksums
 } > manifests/wgs.tsv
 { printf 'param\tpath\tarchive\n'; awk 'FNR > 1' manifests/*.tsv | sort; } > manifest.tsv
 
-# the resolver reads the per-archive checksum lists to tell a missing index from a missing reference,
-# so every file an archive carries has to be listed in its own
+# the per-archive checksum lists of the real tree: every file an archive carries, in its own list
 md5_of() { md5 -q "$1" 2>/dev/null || md5sum "$1" | cut -d' ' -f1; }
 list_archive() { # archive, then the directories and files it owns
     local a=$1; shift
@@ -135,5 +141,22 @@ list_archive() { # archive, then the directories and files it owns
 list_archive core genomes/Pf.fasta
 list_archive host_filter host_filter_genomes contam_filter host_residual_filter
 list_archive wgs wgs_resources genomes/Pf.fasta.amb genomes/Pf.fasta.ann genomes/Pf.fasta.bwt genomes/Pf.fasta.pac genomes/Pf.fasta.sa
+
+# a tree where only the wgs archive was unpacked, so its manifest has no rows for the others: enough for
+# the species screen, and what a host filter run has to name the missing archive for
+cd ..
+mkdir -p resource_dir_wgs_archive_only/{manifests,checksums}
+cp -R resource_dir_stub/wgs_resources resource_dir_wgs_archive_only/
+cp resource_dir_stub/manifests/wgs.tsv resource_dir_wgs_archive_only/manifests/
+cp resource_dir_stub/checksums/wgs.md5 resource_dir_wgs_archive_only/checksums/
+cp resource_dir_stub/manifests/wgs.tsv resource_dir_wgs_archive_only/manifest.tsv
+
+# a tree whose manifest lists files that are gone, from an archive under a name the pipeline's own list doesn't have
+mkdir -p resource_dir_files_gone
+{
+    printf 'param\tpath\tarchive\n'
+    printf 'wgs_host_residual_filter_genome_fasta_fnp\thost_residual_filter/host_residual.fasta\trenamed_residual\n'
+    printf 'wgs_host_residual_filter_contig_labels_fnp\thost_residual_filter/host_residual_contig_labels.tsv\trenamed_residual\n'
+} > resource_dir_files_gone/manifest.tsv
 
 echo "fixture rebuilt: $(find "$HERE/fastq" "$HERE/resource_dir_stub" -type f | wc -l | tr -d ' ') files, $(du -sh "$HERE" | cut -f1)"

@@ -1,0 +1,5 @@
+param	path	archive
+plasmodium_species_table	wgs_resources/final_refs.tsv	wgs
+species_separation_genome_fasta_fnp	wgs_resources/separation_genome/separation.fasta	wgs
+species_separation_contig_labels_fnp	wgs_resources/separation_genome/separation_contig_labels.tsv	wgs
+species_screen_db_dir	wgs_resources/species_kmer_db	wgs

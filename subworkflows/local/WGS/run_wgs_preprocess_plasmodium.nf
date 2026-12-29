@@ -7,7 +7,6 @@ nextflow.enable.dsl = 2
     wgs_preprocess_one_species.nf (normally against the combined all-species host genomes), residual-host removal, the
     species screen on the cleaned reads, species separation of co-infected samples, then each called species' pairs
     mapped to its own reference.
-    See docs/design/plasmodium_species_screen.md (Stages B and C).
 */
 
 include { FASTP_TRIM } from '../../../modules/local/run_fastp_pf_wgs'
@@ -35,6 +34,8 @@ include { SPECIES_SEPARATE } from '../../../modules/local/species_separation'
 include { SPECIES_MAP_BWA_MARKDUP as FINAL_MAP_BWA } from '../../../modules/local/species_separation'
 
 include { WGS_BUILD_FINAL_SAMPLE_SUMMARY } from '../../../modules/local/wgs_build_final_sample_summary'
+
+include { CHECK_FASTP_FAILURES } from './check_fastp_failures'
 
 
 workflow RUN_WGS_PREPROCESS_PLASMODIUM {
@@ -144,9 +145,7 @@ workflow RUN_WGS_PREPROCESS_PLASMODIUM {
 
     fastp_ch = FASTP_TRIM(reads_ch)
     trimmed_ch = fastp_ch.trimmed
-    fastp_ch.status
-        .filter { _sid, status -> status.text.trim().startsWith('FAIL') }
-        .subscribe { sid, _status -> log.warn "fastp failed for ${sid}, it is not processed further" }
+    CHECK_FASTP_FAILURES(reads_ch.map { r -> r[0] }, trimmed_ch.map { r -> r[0] }, fastp_trim_info_dir)
 
     /********************************
     * reagent contaminants and mycoplasma: pairs on the contaminant contigs of a parasites + contaminants genome are

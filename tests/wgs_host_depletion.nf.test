@@ -143,4 +143,193 @@ nextflow_pipeline {
         }
     }
 
+    test("host2 runs when it is turned on") {
+
+        options "-stub"
+
+        when {
+            params {
+                input_fastq_dir         = "${projectDir}/tests/fixtures/fastq"
+                plasmodium_resource_dir = "${projectDir}/tests/fixtures/resource_dir_stub"
+                outdir                  = "${outputDir}"
+                wgs_host2_filter        = true
+            }
+        }
+
+        then {
+            def ran = workflow.trace.tasks().collect { t -> t.name.tokenize(':').last() }
+            assertAll(
+                { assert workflow.success },
+                { assert ran.any { n -> n.startsWith('HOST1_FILT_MAP_BWA') } },
+                { assert ran.any { n -> n.startsWith('HOST2_FILT_MAP_BWA') } },
+                { assert path("${outputDir}/host_depleted_fastqs/samp_a_R1.fastq.gz").exists() }
+            )
+        }
+    }
+
+    test("files the manifest lists but that are gone are reported with the manifest's own archive name") {
+
+        options "-stub"
+
+        when {
+            params {
+                input_fastq_dir         = "${projectDir}/tests/fixtures/fastq"
+                plasmodium_resource_dir = "${projectDir}/tests/fixtures/resource_dir_files_gone"
+                outdir                  = "${outputDir}"
+            }
+        }
+
+        then {
+            def said = workflow.stdout.join('\n') + workflow.errorReport
+            assertAll(
+                { assert workflow.failed },
+                { assert workflow.trace.tasks().size() == 0 },
+                { assert said.contains('unpack the renamed_residual archive') },
+                { assert said.contains('wgs_host_residual_filter_genome_fasta_fnp (host_residual_filter/host_residual.fasta)') }
+            )
+        }
+    }
+
+    test("an archive that was never unpacked is named, with the flags that replace it") {
+
+        options "-stub"
+
+        when {
+            params {
+                input_fastq_dir         = "${projectDir}/tests/fixtures/fastq"
+                plasmodium_resource_dir = "${projectDir}/tests/fixtures/resource_dir_wgs_archive_only"
+                outdir                  = "${outputDir}"
+            }
+        }
+
+        then {
+            def said = workflow.stdout.join('\n') + workflow.errorReport
+            assertAll(
+                { assert workflow.failed },
+                { assert workflow.trace.tasks().size() == 0 },
+                { assert said.contains('unpack the host_filter archive') },
+                { assert said.contains('--wgs_host1_filter_genome_fasta_fnp') }
+            )
+        }
+    }
+
+    test("flags stand in for an archive that is not there") {
+
+        options "-stub"
+
+        when {
+            params {
+                input_fastq_dir                            = "${projectDir}/tests/fixtures/fastq"
+                plasmodium_resource_dir                    = "${projectDir}/tests/fixtures/resource_dir_wgs_archive_only"
+                wgs_host1_filter_genome_fasta_fnp          = "${projectDir}/tests/fixtures/resource_dir_stub/host_filter_genomes/host1.fasta"
+                wgs_host1_filter_contigs_fnp               = "${projectDir}/tests/fixtures/resource_dir_stub/host_filter_genomes/host1_contigs.txt"
+                wgs_contam_filter_genome_fasta_fnp         = "${projectDir}/tests/fixtures/resource_dir_stub/contam_filter/contam.fasta"
+                wgs_contam_filter_contigs_fnp              = "${projectDir}/tests/fixtures/resource_dir_stub/contam_filter/contam_contigs.txt"
+                wgs_host_residual_filter_genome_fasta_fnp  = "${projectDir}/tests/fixtures/resource_dir_stub/host_residual_filter/host_residual.fasta"
+                wgs_host_residual_filter_contig_labels_fnp = "${projectDir}/tests/fixtures/resource_dir_stub/host_residual_filter/host_residual_contig_labels.tsv"
+                outdir                                     = "${outputDir}"
+            }
+        }
+
+        then {
+            assertAll(
+                { assert workflow.success },
+                { assert path("${outputDir}/host_depleted_fastqs/samp_a_R1.fastq.gz").exists() }
+            )
+        }
+    }
+
+    test("a genome given without its contig list is refused") {
+
+        options "-stub"
+
+        when {
+            params {
+                input_fastq_dir                   = "${projectDir}/tests/fixtures/fastq"
+                plasmodium_resource_dir           = "${projectDir}/tests/fixtures/resource_dir_stub"
+                wgs_host1_filter_genome_fasta_fnp = "${projectDir}/tests/fixtures/resource_dir_stub/host_filter_genomes/host1.fasta"
+                outdir                            = "${outputDir}"
+            }
+        }
+
+        then {
+            def said = workflow.stdout.join('\n') + workflow.errorReport
+            assertAll(
+                { assert workflow.failed },
+                { assert workflow.trace.tasks().size() == 0 },
+                { assert said.contains('without --wgs_host1_filter_contigs_fnp') }
+            )
+        }
+    }
+
+    test("a path that is not there is reported with its flag") {
+
+        options "-stub"
+
+        when {
+            params {
+                input_fastq_dir                   = "${projectDir}/tests/fixtures/fastq"
+                plasmodium_resource_dir           = "${projectDir}/tests/fixtures/resource_dir_stub"
+                wgs_host1_filter_genome_fasta_fnp = '/no/such/genome.fasta'
+                wgs_host1_filter_contigs_fnp      = "${projectDir}/tests/fixtures/resource_dir_stub/host_filter_genomes/host1_contigs.txt"
+                outdir                            = "${outputDir}"
+            }
+        }
+
+        then {
+            def said = workflow.stdout.join('\n') + workflow.errorReport
+            assertAll(
+                { assert workflow.failed },
+                { assert workflow.trace.tasks().size() == 0 },
+                { assert said.contains('--wgs_host1_filter_genome_fasta_fnp does not exist or is empty: /no/such/genome.fasta') }
+            )
+        }
+    }
+
+    test("a host genome given by flag has to have its minimap2 index") {
+
+        options "-stub"
+
+        when {
+            params {
+                input_fastq_dir                   = "${projectDir}/tests/fixtures/fastq"
+                plasmodium_resource_dir           = "${projectDir}/tests/fixtures/resource_dir_stub"
+                wgs_host1_filter_genome_fasta_fnp = "${projectDir}/tests/fixtures/resource_dir_stub/host_residual_filter/host_residual.fasta"
+                wgs_host1_filter_contigs_fnp      = "${projectDir}/tests/fixtures/resource_dir_stub/host_filter_genomes/host1_contigs.txt"
+                outdir                            = "${outputDir}"
+            }
+        }
+
+        then {
+            def said = workflow.stdout.join('\n') + workflow.errorReport
+            assertAll(
+                { assert workflow.failed },
+                { assert workflow.trace.tasks().size() == 0 },
+                { assert said.contains('has no minimap2 index') }
+            )
+        }
+    }
+
+    test("a mistyped input directory is an error, not a run that does nothing") {
+
+        options "-stub"
+
+        when {
+            params {
+                input_fastq_dir         = '/no/such/fastqs'
+                plasmodium_resource_dir = "${projectDir}/tests/fixtures/resource_dir_stub"
+                outdir                  = "${outputDir}"
+            }
+        }
+
+        then {
+            def said = workflow.stdout.join('\n') + workflow.errorReport
+            assertAll(
+                { assert workflow.failed },
+                { assert workflow.trace.tasks().size() == 0 },
+                { assert said.contains('--input_fastq_dir is not a directory: /no/such/fastqs') }
+            )
+        }
+    }
+
 }

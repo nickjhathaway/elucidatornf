@@ -81,5 +81,6 @@ ln -sfn "salmon_index_$SALMON_VERSION" "$ROOT/$RNA_DIR/salmon_index"
 log "RNA-seq parts of $ROOT built"
 
 if [ -n "$ARCHIVE_DIR" ]; then
-  "$REPO/assets/reference_setup/make_archives.sh" "$ROOT" "$ARCHIVE_DIR" rnaseq
+  "$REPO/assets/reference_setup/make_archives.sh" -n "$(basename "$(dirname "$ROOT")")_$(basename "$ROOT")" \
+    "$ROOT" "$ARCHIVE_DIR" rnaseq
 fi

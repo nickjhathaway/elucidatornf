@@ -12,7 +12,6 @@ nextflow.enable.dsl = 2
     database. Both steps are elucidator: bamSpeciesScreenExtract splits the pairs, and
     speciesScreenCall --bamScreenStats adds the Pf-like pairs back to the counts as Pf pairs,
     so shares are of the whole sample, and writes the reprocess row.
-    See docs/design/plasmodium_species_screen.md (Stage D).
 */
 
 include { SPECIES_SCREEN_COUNT } from './modules/local/species_screen'
@@ -22,21 +21,24 @@ include { BAM_SCREEN_EXTRACT; BAM_SCREEN_CALL } from './modules/local/bam_specie
 workflow {
 
 main:
+    def missing = ['bam_screen_input', 'outdir'].findAll { name -> params[name] == null }
+    if (missing) {
+        error "flags ${missing.collect { name -> '--' + name }.join(', ')} must be specified!"
+    }
+
     // the k-mer database from its own flag, else from --plasmodium_resource_dir
-    def resources = PlasmodiumResources.resolve(params, { path -> file(path) })
-    if (resources.errors) {
-        error "--plasmodium_resource_dir is not usable:\n  ${resources.errors.join('\n  ')}"
+    def resources = PlasmodiumResources.resolve(params, ['species_screen_db_dir'], { path -> file(path) })
+    def ref_errors = resources.errors
+    // a directory of BAMs, or a glob
+    def input = params.bam_screen_input as String
+    def bam_glob = (input.contains('*') || input.endsWith('.bam')) ? input : "${input}/*.bam"
+    if (![file(bam_glob)].flatten().any { bam -> bam.exists() }) {
+        ref_errors << "no BAMs found for --bam_screen_input ${input} (looked for ${bam_glob})"
     }
-    def db_dir_name = resources.files.species_screen_db_dir
-    if (params.bam_screen_input == null || params.outdir == null || db_dir_name == null) {
-        error "flags '--bam_screen_input', '--outdir' and '--species_screen_db_dir' (or '--plasmodium_resource_dir') must be specified!"
+    if (ref_errors) {
+        error "Problems with the input files:\n  - ${ref_errors.join('\n  - ')}"
     }
-    def db_dir = file(db_dir_name, checkIfExists: true)
-    ['uniqueKmers.tsv.gz', 'breadthKmers_core.tsv.gz', 'matrix.tsv', 'genomeSizes.tsv'].each { name ->
-        if (!file("${db_dir}/${name}").exists()) {
-            error "--species_screen_db_dir ${db_dir} has no ${name}"
-        }
-    }
+    def db_dir = file(resources.files.species_screen_db_dir)
 
     // publish dirs are strings: a Path held in a val is hashed by mtime, which publishing changes, so -resume would rerun
     def outdir = params.outdir as String
@@ -59,9 +61,6 @@ main:
         }
     }
 
-    // a directory of BAMs, or a glob
-    def input = params.bam_screen_input as String
-    def bam_glob = (input.contains('*') || input.endsWith('.bam')) ? input : "${input}/*.bam"
     bams_ch = channel
         .fromPath(bam_glob, checkIfExists: true)
         .map { bam ->

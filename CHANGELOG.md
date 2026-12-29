@@ -5,6 +5,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## v1.0.0dev - [date]
 
+### MIPWrangler: a run in which nothing passed is an error
+
+- **`mipwrangler.nf` stops with an error when no read pair of any sample passed**, with the reasons pairs were dropped. MIPWrangler
+  finishes normally in that case, so an arms file for another panel, or one with reversed ligation arms, gave a successful run with
+  empty results. Samples with no passing pairs in an otherwise good run are listed in a warning.
+- `multigene_kmer_extraction.nf` names the archive to unpack when `--genome_ref_dir` has no k-mer sets.
+
+### Reference files: only what a run needs, and errors that say what to do
+
+- **The WGS and species screen workflows check only the reference files their run uses.** `--plasmodium_resource_dir` used to have
+  to be complete: a missing RNA-seq file or a deleted human genome stopped a WGS run, a flag could not stand in for a missing file,
+  and turning a filter off did not excuse its files. The species screens now need only the `wgs` archive.
+- **A missing file is reported with the archive to unpack**, the flags that replace it and, for an optional filter, how to turn it
+  off, in the WGS, species screen, RNA-seq, amplicon and PathWeaver workflows.
+- **A path given by flag has to exist, and a genome has to have its indexes**, before anything runs.
+  `wgs_preprocess_one_species.nf` and `wgs_host_depletion.nf` did not check the host1 or final genome, so the run failed in a
+  mapping task instead. A genome given without its contig list, or the reverse, is refused.
+- **`--rnaseq_salmon_index` naming a path that is not there is an error** rather than a reason to build a new index.
+- **An `--input_fastq_dir` that does not exist or has no fastq pairs is an error** in the WGS, species screen and RNA-seq workflows,
+  and so is a `--bam_screen_input` without BAMs. Those runs used to do nothing and exit 0.
+
+### WGS: samples fastp fails on, and the host depletion summary
+
+- **A run in which fastp fails on every sample is an error**, in `wgs_preprocess_plasmodium.nf`, `wgs_preprocess_one_species.nf` and
+  `plasmodium_species_screen.nf`. It used to exit 0 with no results. All three now list the failed
+  samples in the dated `<date>_failed_fastp_samples.txt`, which only the one-species entry wrote before.
+- **`-resume` tries those samples again.** The failed task used to exit 0 on its last attempt, so it was cached as done.
+- **`wgs_host_depletion.nf`'s `host_depletion_summary.tsv.gz` has the reads removed by the contaminant and residual-host filters**, which
+  were missing, and `input_reads` is counted before the contaminant filter rather than after it, so the filtered and
+  kept reads add up to the input.
+
 ### WGS: libraries split over lanes, and one filter chain for all three entries
 
 - **`--wgs_merge_same_sample_inputs`** (default `false`) concatenates the read pairs that get the same

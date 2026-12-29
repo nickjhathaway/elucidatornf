@@ -36,7 +36,10 @@ main:
         ? file("${kmer_set_dir}/kmerSets.tsv.gz")
         : file(params.mke_kmer_table)
     if (!kmer_table.exists()) {
-        error "k-mer table does not exist: ${kmer_table}"
+        def from_ref_dir = params.mke_kmer_set_dir == null && params.mke_kmer_table == null
+        error "k-mer table does not exist: ${kmer_table}" + (from_ref_dir
+            ? "\nIt is in the ${ResourceManifest.PARAMS.multigene_kmer_sets_dir} archive: unpack that in --genome_ref_dir, or give --mke_kmer_set_dir or --mke_kmer_table"
+            : '')
     }
     def refs_dir = kmer_set_dir ? "${kmer_set_dir}/refs" : params.mke_kmer_refs_dir
     if (refs_dir != null && !file(refs_dir).isDirectory()) {

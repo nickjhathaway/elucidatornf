@@ -6,20 +6,20 @@ are not published with them, because they are quicker to build than to download.
 builds the ones a download is missing, from `reference_artifacts.tsv`, which says what every file in every package
 is and what making it costs.
 
-Of the 68 GB the three packages took when every index was shipped, 53 GB was index. A minimap2 index builds in a
-twentieth of the time it takes to download, and a bwa index is close to the crossover — but the minimap2 index of a
-human-sized genome needs more than 20 GB of memory to build, and a bwa index of one takes an hour. Those are the
-ones still offered as an optional archive; the plan says which, and which this machine cannot build.
+A minimap2 index builds in a twentieth of the time it takes to download, and a bwa index is close to the crossover.
+The minimap2 index of a human-sized genome needs more than 20 GB of memory to build, and a bwa index of one takes an
+hour. The plan says what each costs and which this machine cannot build.
 
-Each package carries a copy of this directory as `reference_setup/`, so a download has the builder in it. Run the
-copy in the package, or this one with the packages as arguments — they are the same files.
+`setup_reference_tree.sh`, at the root, is the script to run after downloading. This one is for the salmon index, which
+that script leaves to it, and for planning a build or fitting it to a machine's memory. The `core` archive carries a copy
+of this directory as `reference_setup/`. Run it with the root of the reference tree, `plasmodium_refs_v1/`, as its argument.
 
 ## Running it
 
 Always look first. `--plan` needs none of the tools and runs anywhere, including on a laptop before downloading:
 
 ```bash
-python3 assets/reference_setup/build_reference_indexes.py --plan plasmodium_genome_refs_v1 plasmodium_wgs_resources_v1
+python3 assets/reference_setup/build_reference_indexes.py --plan plasmodium_refs_v1
 ```
 
 It prints, per tool, how many artifacts are missing, how large they will be, how much memory the largest needs, how
@@ -31,16 +31,13 @@ Then build, with the tools the workflows use, which means in their container:
 
 ```bash
 apptainer exec oras://ghcr.io/nickjhathaway/elucidator-sif:develop \
-    python3 assets/reference_setup/build_reference_indexes.py plasmodium_genome_refs_v1 plasmodium_wgs_resources_v1
+    python3 assets/reference_setup/build_reference_indexes.py plasmodium_refs_v1
 ```
 
 ```bash
 docker run --rm -u $(id -u):$(id -g) -v "$PWD":"$PWD" -w "$PWD" nickjhathaway/elucidator:develop \
-    python3 assets/reference_setup/build_reference_indexes.py plasmodium_genome_refs_v1 plasmodium_wgs_resources_v1
+    python3 assets/reference_setup/build_reference_indexes.py plasmodium_refs_v1
 ```
-
-Give every package you downloaded at once. Each is recognised by a file only it has, so the order does not matter,
-and giving the genome reference package together with the WGS one saves building six indexes twice (below).
 
 | option | |
 |---|---|
@@ -50,10 +47,9 @@ and giving the genome reference package together with the WGS one saves building
 | `--mem-gb N` | memory to build within. Default: what is free now, less `--reserve-gb` |
 | `--reserve-gb N` | memory to leave for everything else, default 2 |
 | `--work-dir DIR` | build here and move each finished index into place. Use a local disk when the package is on NFS |
-| `--only PKG/ARTIFACT` | build just these, e.g. `--only wgs_resources/host_filter_bwa`; repeatable |
+| `--only PKG/ARTIFACT` | build just these, e.g. `--only plasmodium_refs/host_filter_bwa`; repeatable |
 | `--force` | rebuild even when an index is there and newer than its source |
 | `--skip-blocked` | build what fits instead of refusing to start when something needs more memory |
-| `--pointer-mode` | `symlink` (default), `copy` or `pointer-file`; see *final_refs*, below |
 
 It can be rerun as often as you like. An index that is there and newer than what it was built from is left alone, so
 after an interrupted run the same command picks up where it stopped.
@@ -68,10 +64,8 @@ than behind it.
 A human minimap2 index peaks at 20-22 GB. On a machine with less, the plan says so before anything starts:
 
 ```
-OUT OF MEMORY: 2 artifact(s) need more than the 14.0 GB this machine has free
-  wgs_resources:host_filter_genomes/..._maxcrossmasked-GRCh38.p14.mmi needs 25.5 GB to build
-  wgs_resources:host_filter_genomes/..._maxcrossmasked-T2T-CHM13v2.0.mmi needs 22.5 GB to build
-  -> download plasmodium_wgs_resources_v1_human_minimap2_indexes.zip instead of building these
+OUT OF MEMORY: 1 artifact(s) need more than the 14.0 GB this machine has free
+  plasmodium_refs:host_filter_genomes/..._maxcrossmasked-T2T-CHM13v2.0.mmi needs 22.5 GB to build
 ```
 
 and a build refuses to start rather than failing twenty minutes in. `--skip-blocked` builds everything else and
@@ -84,18 +78,6 @@ still reports these at the end; the exit status is non-zero while anything is le
 - **The joint quant's salmon index** is built inside the workflow on every run
   (`modules/local/rnaseq_joint_quant/main.nf`), per sample, from the Pf transcripts plus that sample's PathWeaver
   contigs. Nothing here builds it, and no salmon version can stale it.
-
-## final_refs, which is the genome package's genomes
-
-The six per-species mapping references of the WGS package (`final_refs/`) are byte-identical, by md5, to the same
-six genomes in the genome reference package. They are not shipped twice. Given both packages, the script links
-`final_refs/<genome>.fasta` to `genomes/<genome>.fasta` — a relative symlink, so the two packages can be moved
-together — and then links their bwa indexes to the ones the genome package builds anyway, rather than building six
-more. The names come from `final_refs.tsv`, which is what the `link-from-table` command in the manifest means.
-
-`--pointer-mode copy` makes real copies instead, and `--pointer-mode pointer-file` writes
-`final_refs/<genome>.fasta.from` holding the path, for a filesystem that has no symlinks. In both of those cases
-the bwa indexes are built rather than linked.
 
 ## The salmon index, which is named after the salmon that built it
 
@@ -119,35 +101,6 @@ index). Two things follow:
   where they are until someone deletes them. An index that was downloaded under the plain name is moved aside to
   `salmon_index_<the version in its info.json>` rather than overwritten.
 
-`plasmodium_rnaseq_refs_v1_salmon_index.zip` is still there for anyone who would rather download 9.6 GB than
-spend the 11 minutes, and the plan points at it when a machine has under 16.4 GB free.
-
-### When the package has no `salmon_build/`
-
-Version 1 of the package shipped the index and not its ingredients, so the plan reports the index as *not
-buildable here* — its source is not in the package. `make_salmon_gentrome.sh` makes that source out of files the
-packages do ship:
-
-```bash
-assets/reference_setup/make_salmon_gentrome.sh \
-      --host2 rnaseq_refs/host2_genome.fasta \
-      --host2-contigs rnaseq_refs/host2_remove_contigs.txt \
-      --pf-genome rnaseq_refs/pf_genome.fasta.gz \
-      --human genome_refs/host/GRCh38.p14.fasta --iupac-to-n
-```
-
-`host2_genome.fasta` holds both transcript sets — `host2_remove_contigs.txt` names the human half — so the only
-thing from outside is a human genome. GENCODE's `GRCh38.p14.genome.fa.gz` is what the shipped index used; the
-core package's NCBI copy works in its place with `--iupac-to-n`, which was checked on arwen in December 2026: 702
-of its 706 decoy sequences are then identical to GENCODE's (`KI270825.1`, `KI270721.1`, `KI270734.1` and
-`KI270752.1` differ, 481 kb in all), and two samples quantified against an index built this way gave the same Pf
-counts as the shipped index.
-
-**The order is the thing to get right.** salmon breaks ties between equally good transcripts by their order in
-the gentrome, so the human transcripts go first — the opposite of the order `host2_genome.fasta` holds them in.
-Built the other way round, Pf counts on raw reads moved by 0.15-1.7%. The script puts them in the right order;
-concatenating `host2_genome.fasta` as it stands does not.
-
 ## The manifest
 
 `reference_artifacts.tsv` is the list of everything the packages hold. One row per artifact or group of artifacts,
@@ -155,7 +108,7 @@ with globs relative to the package root.
 
 | column | |
 |---|---|
-| `package` | `genome_refs`, `rnaseq_refs` or `wgs_resources` |
+| `package` | `plasmodium_refs`, the one reference tree |
 | `artifact` | its name here; `package/artifact` is what `--only` takes |
 | `kind` | `marker` (the file that identifies the package), `ingredient` (shipped, not derivable), `derived` (built here) or `pointer` (the same file in another package) |
 | `tool`, `threading` | what builds it, and whether that tool uses one core or many |
@@ -190,10 +143,3 @@ placeholders the script fills, and the measured factors still reproduce the buil
 scheduling under a memory budget, the pointer handling, and that a failed build leaves nothing at a final name.
 Four of them run the manifest's own command lines for real on a 200 bp synthetic fasta, and skip when the tool is
 not on the PATH; nothing here builds a real index.
-
-## The per-package scripts this came from
-
-`setup_reference_tree.sh`, at the root of the reference tree, does the same job
-for one package each, with the md5 check of a download that this script does not do. They stay for now. This one
-covers all three packages, the RNA-seq one included, which had no setup script, and is what the plan, the memory
-budget and the `final_refs` linking are in.

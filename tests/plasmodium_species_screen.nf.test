@@ -1,0 +1,50 @@
+nextflow_pipeline {
+
+    name "plasmodium_species_screen"
+    script "../plasmodium_species_screen.nf"
+    tag 'wgs'
+    tag 'pipeline'
+
+    test("the screen needs only the wgs archive") {
+
+        options "-stub"
+
+        when {
+            params {
+                input_fastq_dir         = "${projectDir}/tests/fixtures/fastq"
+                plasmodium_resource_dir = "${projectDir}/tests/fixtures/resource_dir_wgs_archive_only"
+                outdir                  = "${outputDir}"
+            }
+        }
+
+        then {
+            assertAll(
+                { assert workflow.success },
+                { assert path("${outputDir}/species_screen_counts.tsv").exists() }
+            )
+        }
+    }
+
+    test("it says what to give when there is no database") {
+
+        options "-stub"
+
+        when {
+            params {
+                input_fastq_dir = "${projectDir}/tests/fixtures/fastq"
+                outdir          = "${outputDir}"
+            }
+        }
+
+        then {
+            def said = workflow.stdout.join('\n') + workflow.errorReport
+            assertAll(
+                { assert workflow.failed },
+                { assert workflow.trace.tasks().size() == 0 },
+                { assert said.contains('--species_screen_db_dir') },
+                { assert said.contains('--plasmodium_resource_dir') }
+            )
+        }
+    }
+
+}

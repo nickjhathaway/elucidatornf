@@ -13,7 +13,7 @@ main:
         error "flags '--input_fastq_dir' and '--outdir' must be specified!"
     }
 
-    // Reference files: each from its own flag if set, otherwise its expected name under
+    // Reference files: each from its own flag if set, otherwise from the manifest of
     // --rnaseq_ref_files_dir (see lib/RnaseqRefFiles.groovy). Everything is checked up
     // front so a wrong or missing file fails here rather than hours into the run.
     def refs = RnaseqRefFiles.resolve(params) { p -> file(p) }
@@ -23,11 +23,10 @@ main:
     def salmon_build = RnaseqRefFiles.resolveSalmonBuild(params) { p -> file(p) }
     // the reagent contaminant + mycoplasma filter, off unless --rnaseq_contam_filter is on
     def contam = RnaseqRefFiles.resolveContam(params) { p -> file(p) }
-    def ref_errors = refs.errors + RnaseqRefFiles.validate(refs.files, refs.sources, salmon_build.enabled) +
+    def ref_errors = FastqPairInput.errors(params.input_fastq_dir) { p -> file(p) } + refs.errors + RnaseqRefFiles.validate(refs.files, refs.sources, salmon_build.enabled) +
         joint_quant.errors + salmon_build.errors + contam.errors + RnaseqRefFiles.validateContam(contam)
     if (ref_errors) {
-        error "Problems with the RNA-seq reference files:\n  - " + ref_errors.join("\n  - ") +
-            "\nSee the README in the reference directory for the expected names, or set the individual --rnaseq_*/--single_cell_* flags."
+        error "Problems with the input files:\n  - " + ref_errors.join("\n  - ")
     }
     log.info "RNA-seq reference files:\n" + RnaseqRefFiles.describe(refs.files, refs.sources) + "\n" +
         RnaseqRefFiles.describeSalmonBuild(salmon_build, params) + "\n" + RnaseqRefFiles.describeJointQuant(joint_quant) +

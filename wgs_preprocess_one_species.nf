@@ -25,38 +25,33 @@ include {RUN_WGS_PREPROCESS_ONE_SPECIES} from './subworkflows/local/WGS/run_wgs_
 workflow {
 
 main:
-    // each reference file from its own flag, else from --plasmodium_resource_dir
-    def resources = PlasmodiumResources.resolve(params, { path -> file(path) })
-    if (resources.errors) {
-        error "--plasmodium_resource_dir is not usable:\n  ${resources.errors.join('\n  ')}"
+    def missing = ['input_fastq_dir', 'outdir'].findAll { name -> params[name] == null }
+    if (missing) {
+        error "flags ${missing.collect { name -> '--' + name }.join(', ')} must be specified!"
     }
-    def ref_files = resources.files
 
-    // the one reference the reads are mapped to. A resource directory names the reference of each
-    // species it covers, so --species has to say which of them this run is about.
+    // the reference files this run needs, each from its own flag, else from --plasmodium_resource_dir
+    // The one reference the reads are mapped to: its own flag, else the --species row of the species table
+    // (a resource directory covers several species, so --species has to say which of them this run is about)
+    def from_table = params.wgs_final_genome_fasta_fnp == null &&
+        (params.plasmodium_resource_dir != null || params.plasmodium_species_table != null)
+    def wanted = WgsFilterRefs.wanted(params) + [from_table ? 'plasmodium_species_table' : 'wgs_final_genome_fasta_fnp']
+    def resources = PlasmodiumResources.resolve(params, wanted, { path -> file(path) })
+    def ref_files = resources.files
     def species = params.species == null ? null : params.species.toString().tokenize(',')[0].trim()
     def final_genome = PlasmodiumResources.finalGenome(ref_files, species, { path -> file(path) })
-    if (final_genome.errors) {
-        error final_genome.errors.join('\n  ')
+    def ref_errors = FastqPairInput.errors(params.input_fastq_dir, { path -> file(path) }) + resources.errors + final_genome.errors
+    if (from_table && final_genome.path != null) {
+        ref_errors += PlasmodiumResources.speciesRefProblems(
+            [(species): final_genome.path], ref_files.plasmodium_species_table, params, { path -> file(path) })
+    }
+    if (ref_errors) {
+        error "Problems with the input files:\n  - ${ref_errors.join('\n  - ')}"
     }
 
-    def missing = ['input_fastq_dir', 'outdir'].findAll { name -> params[name] == null }
-    missing += ['wgs_host1_filter_genome_fasta_fnp', 'wgs_host1_filter_contigs_fnp']
-        .findAll { name -> ref_files[name] == null }
-    if (final_genome.path == null) {
-        missing << 'wgs_final_genome_fasta_fnp'
-    }
-    if (missing) {
-        error "flags ${missing.collect { name -> '--' + name }.join(', ')} must be specified! --plasmodium_resource_dir gives all the reference files"
-    }
-
-    // the second host genome, the contaminant filter and residual-host removal: each on unless its flag
-    // is off, and then its reference files are required
+    // the optional passes: the second host genome, the contaminant filter and residual-host removal
     def opt = WgsFilterRefs.resolve(params, ref_files, { path -> file(path) })
-    if (opt.errors) {
-        error opt.errors.join('\n  ')
-    }
-    if (ref_files.wgs_final_genome_fasta_fnp == null) {
+    if (from_table) {
         log.info "mapping ${species} reads to ${final_genome.path}, from ${ref_files.plasmodium_species_table}"
     }
 

@@ -1,0 +1,3 @@
+param	path	archive
+wgs_host_residual_filter_genome_fasta_fnp	host_residual_filter/host_residual.fasta	renamed_residual
+wgs_host_residual_filter_contig_labels_fnp	host_residual_filter/host_residual_contig_labels.tsv	renamed_residual

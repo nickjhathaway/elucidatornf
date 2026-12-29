@@ -45,7 +45,7 @@ class GenomeRefs {
     }
     def table = new File(refDir, TABLE)
     if( !table.isFile() ) {
-      errors << "--genome_ref_dir has no ${TABLE}: '${refDir}' (for a directory laid out another way give --genome_dir and --gff_dir, or --genome_fnp)".toString()
+      errors << "--genome_ref_dir has no ${TABLE}: '${refDir}'. For the reference tree, ${ResourceManifest.unpackHint('core')}; for a directory laid out another way give --genome_dir and --gff_dir, or --genome_fnp".toString()
       return []
     }
     def lines = table.readLines().findAll { line -> line.trim() }
@@ -101,7 +101,7 @@ class GenomeRefs {
   private static List<String> setupProblems(Map ref, List<String> genomes) {
     def rows = ref.table.findAll { row -> genomes.contains(row.genome) }
     def missing = rows.collectMany { row -> [row.fasta, row.gff] }.findAll { name -> !new File(ref.dir, name).isFile() }
-    if( missing ) return ["${ref.dir} is missing ${missing.size()} files listed in its ${TABLE}: ${missing.take(3).join(", ")}${missing.size() > 3 ? ", ..." : ""}".toString()]
+    if( missing ) return ["${ref.dir} is missing ${missing.size()} files listed in its ${TABLE}: ${missing.take(3).join(", ")}${missing.size() > 3 ? ", ..." : ""}. To add them, ${ResourceManifest.unpackHint('core')}".toString()]
     def unindexed = rows.findAll { row ->
       PlasmodiumGenomes.INDEX_SUFFIXES.any { suffix -> !new File(ref.dir, "genomes/${row.genome}${suffix}").exists() }
     }
@@ -134,7 +134,7 @@ class GenomeRefs {
         refs.known_aa_changes_genome = row.genome
         refs.sources.known_aa_changes_fnp = "--genome_ref_dir"
         if( !new File(refs.known_aa_changes_fnp as String).isFile() )
-          refs.errors << "${ref.dir}/${TABLE} lists a file that doesn't exist: ${row.drug_resistance_positions}".toString()
+          refs.errors << "${ref.dir}/${TABLE} lists a file that doesn't exist: ${row.drug_resistance_positions}. To add it, ${ResourceManifest.unpackHint('core')}, or give --known_amino_acid_changes_fnp".toString()
         return
       }
     }

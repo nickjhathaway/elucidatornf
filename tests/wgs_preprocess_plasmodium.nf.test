@@ -5,7 +5,7 @@ nextflow_pipeline {
     tag 'wgs'
     tag 'pipeline'
 
-    test("a stub run filters contaminants around both host passes") {
+    test("a stub run filters contaminants around the host pass, and skips host2") {
 
         options "-stub"
 
@@ -22,8 +22,11 @@ nextflow_pipeline {
             assertAll(
                 { assert workflow.success },
                 { assert ran.any { n -> n.startsWith('CONTAM_FILT_MAP_MINIMAP2') } },
-                { assert ran.any { n -> n.startsWith('HOST2_FILT_MAP_BWA') } },
                 { assert ran.any { n -> n.startsWith('CONTAM_FILT_MAP_BWA') } },
+                { assert ran.any { n -> n.startsWith('HOST1_FILT_MAP_BWA') } },
+                { assert ran.any { n -> n.startsWith('HOST_RESIDUAL_FILTER') } },
+                // host2 is off by default since 2026-12-28: the reference tree ships no second host
+                { assert !ran.any { n -> n.startsWith('HOST2_') } },
                 { assert path("${outputDir}/pf/samp_a.sorted.bam").exists() },
                 { assert path("${outputDir}/pf/samp_b.sorted.bam").exists() },
                 { assert path("${outputDir}/fastp_and_filter_info/pf/samp_a_final_summary.tsv.gz").exists() }
@@ -107,6 +110,86 @@ nextflow_pipeline {
                 { assert ran.any { n -> n.startsWith('HOST1_FILT_MAP_BWA') } },
                 { assert !ran.any { n -> n.startsWith('HOST2_') || n.startsWith('CONTAM_') } },
                 { assert path("${outputDir}/pf/samp_a.sorted.bam").exists() }
+            )
+        }
+    }
+
+    test("host2 runs when it is turned on") {
+
+        options "-stub"
+
+        when {
+            params {
+                input_fastq_dir         = "${projectDir}/tests/fixtures/fastq"
+                plasmodium_resource_dir = "${projectDir}/tests/fixtures/resource_dir_stub"
+                outdir                  = "${outputDir}"
+                wgs_host2_filter        = true
+            }
+        }
+
+        then {
+            def ran = workflow.trace.tasks().collect { t -> t.name.tokenize(':').last() }
+            assertAll(
+                { assert workflow.success },
+                { assert ran.any { n -> n.startsWith('HOST1_FILT_MAP_BWA') } },
+                { assert ran.any { n -> n.startsWith('HOST2_FILT_MAP_BWA') } },
+                { assert path("${outputDir}/pf/samp_a.sorted.bam").exists() }
+            )
+        }
+    }
+
+    test("a sample fastp fails on is dropped and listed") {
+
+        options "-stub"
+
+        when {
+            params {
+                input_fastq_dir         = "${projectDir}/tests/fixtures/fastq_unreadable"
+                plasmodium_resource_dir = "${projectDir}/tests/fixtures/resource_dir_stub"
+                outdir                  = "${outputDir}"
+            }
+        }
+
+        then {
+            // the contents of the dated lists of samples fastp failed on
+            def failedLists = { dir ->
+                new File("${dir}/fastp_and_filter_info").listFiles().findAll { f -> f.name ==~ /\d{4}-\d\d-\d\d_\d\d-\d\d_failed_fastp_samples\.txt/ }.collect { f -> f.text }
+            }
+            def tasks = workflow.trace.tasks().collect { t -> t.name.tokenize(':').last() }
+            assertAll(
+                { assert workflow.success },
+                // tried twice
+                { assert tasks.count { n -> n.startsWith('FASTP_TRIM') && n.contains('samp_bad') } == 2 },
+                { assert path("${outputDir}/pf/samp_a.sorted.bam").exists() },
+                { assert !path("${outputDir}/pf/samp_bad.sorted.bam").exists() },
+                { assert failedLists("${outputDir}") == ["samp_bad\n"] }
+            )
+        }
+    }
+
+    test("it is an error when fastp fails on every sample") {
+
+        options "-stub"
+
+        when {
+            params {
+                input_fastq_dir         = "${projectDir}/tests/fixtures/fastq_unreadable"
+                plasmodium_resource_dir = "${projectDir}/tests/fixtures/resource_dir_stub"
+                outdir                  = "${outputDir}"
+                wgs_samples_keep_file   = "${projectDir}/tests/fixtures/fastq_unreadable/only_samp_bad.txt"
+            }
+        }
+
+        then {
+            // the contents of the dated lists of samples fastp failed on
+            def failedLists = { dir ->
+                new File("${dir}/fastp_and_filter_info").listFiles().findAll { f -> f.name ==~ /\d{4}-\d\d-\d\d_\d\d-\d\d_failed_fastp_samples\.txt/ }.collect { f -> f.text }
+            }
+            assertAll(
+                { assert workflow.failed },
+                { assert workflow.stdout.join('\n').contains('fastp failed for the only sample') ||
+                         workflow.errorReport.contains('fastp failed for the only sample') },
+                { assert failedLists("${outputDir}") == ["samp_bad\n"] }
             )
         }
     }

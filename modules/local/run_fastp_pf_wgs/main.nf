@@ -4,7 +4,10 @@ process FASTP_TRIM {
   label 'process_medium_low_memory'
   publishDir { "${pub_dir}" }, mode: 'copy', overwrite: true, pattern: "*.json.gz"
 
+  // retried once, then the sample is dropped and CHECK_FASTP_FAILURES reports it. The task has to fail rather than exit 0,
+  // or it is cached and -resume never tries the sample again
   maxRetries 2
+  errorStrategy { task.attempt <= 1 ? 'retry' : 'ignore' }
 
   input:
   tuple val(sample_id), path(reads), val(pub_dir)
@@ -14,17 +17,11 @@ process FASTP_TRIM {
         path("trimmed_${sample_id}_R1.fastq.gz"),
         path("trimmed_${sample_id}_R2.fastq.gz"),
         path("${sample_id}.fastp.json.gz"),
-        emit: trimmed, optional: true
-
-  tuple val(sample_id),
-        path("${sample_id}.fastp.status.txt"),
-        emit: status
+        emit: trimmed
 
   script:
   def (r1, r2) = reads
   """
-  set +e
-
   fastp \\
     -i "${r1}" -I "${r2}" \\
     -o trimmed_${sample_id}_R1.fastq.gz \\
@@ -44,32 +41,17 @@ process FASTP_TRIM {
     --json "${sample_id}.fastp.json" \\
     --html "${sample_id}.fastp.html"
 
-  ec=\$?
-
-  if [ \$ec -eq 0 ]; then
-    echo "OK" > ${sample_id}.fastp.status.txt
-    pigz -p ${task.cpus} "${sample_id}.fastp.json"
-    exit 0
-  fi
-
-  rm -f trimmed_${sample_id}_R1.fastq.gz trimmed_${sample_id}_R2.fastq.gz \\
-        ${sample_id}.fastp.json ${sample_id}.fastp.html
-
-  if [ ${task.attempt} -lt ${task.maxRetries} ]; then
-    echo "RETRY\\t${task.attempt}\\t\$ec" > ${sample_id}.fastp.status.txt
-    exit \$ec
-  else
-    echo "FAIL\\t${task.attempt}\\t\$ec" > ${sample_id}.fastp.status.txt
-    exit 0
-  fi
+  pigz -p ${task.cpus} "${sample_id}.fastp.json"
   """
 
   stub:
+  def (r1, r2) = reads
   """
+  # an unreadable file fails here as it does in fastp
+  gzip -t "${r1}" "${r2}"
   echo | gzip > trimmed_${sample_id}_R1.fastq.gz
   echo | gzip > trimmed_${sample_id}_R2.fastq.gz
   echo '{"summary": {}}' | gzip > ${sample_id}.fastp.json.gz
-  echo "OK" > ${sample_id}.fastp.status.txt
   """
 }
 
