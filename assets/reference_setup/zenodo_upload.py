@@ -63,6 +63,8 @@ class Zenodo:
         if length is not None:
             # a file object needs an explicit length: urllib will not chunk it
             headers["Content-Length"] = str(length)
+            # urllib's default is a form's content type, which the files API refuses
+            headers["Content-Type"] = "application/octet-stream"
         req = urllib.request.Request(url, data=data, headers=headers, method=method)
         try:
             with urllib.request.urlopen(req) as r:
