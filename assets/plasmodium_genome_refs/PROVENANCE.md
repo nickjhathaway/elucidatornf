@@ -68,7 +68,7 @@ GFFs come from a frozen snapshot, `plasmodium_refs_sources/v1/curated_genomes/`,
 `$PLASMODIUM`. They were curated with `host_contamination.py` (contaminated contigs dropped, short host inserts
 masked), had adapter sequence masked, and had their organelles re-oriented onto the Pf3D7 origin by
 `reorient_organelles.py`, which rewrites the annotation as well. That curation ran across several passes whose
-inputs have since moved on, so it is frozen rather than re-derived -- the WGS package's `PROVENANCE.md` §8 sets
+inputs have since moved on, so it is frozen rather than re-derived -- `wgs_resources/PROVENANCE.md` §8 sets
 out why in full. Pf3D7 and the twelve other *P. falciparum* strains are unchanged and still come from
 `$PLASMODIUM`.
 

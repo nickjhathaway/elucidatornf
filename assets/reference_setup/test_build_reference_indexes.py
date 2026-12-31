@@ -27,7 +27,7 @@ PLACEHOLDERS = {"source", "out", "out_prefix", "threads", "name", "root"}
 
 
 COLUMNS = ["package", "artifact", "kind", "tool", "threading", "source", "outputs", "out_gb", "ram_gb",
-           "ram_gb_floor", "minutes", "estimate_basis", "version_cmd", "fallback_archive", "command", "notes"]
+           "ram_gb_floor", "minutes", "estimate_basis", "version_cmd", "command", "notes"]
 
 
 def pick(rows, package, artifact):
@@ -334,13 +334,12 @@ def test_cores_are_not_oversubscribed():
 
 
 def test_a_job_too_big_for_the_machine_is_blocked_not_queued(tree, rows, capsys):
-    """The 16 GB machine case: told it cannot, and which archive to download instead."""
+    """The 16 GB machine case: told it cannot before anything starts, not twenty minutes in."""
     code = bri.main(["--plan", "--mem-gb", "14", "--threads", "4", str(tree)])
     assert code == 0
     jobs, _ = bri.build_jobs({"plasmodium_refs": str(tree)}, rows, set(), False)
     mmi = pick(rows, "plasmodium_refs", "host_filter_minimap2")
     assert bri.estimate(mmi["ram_gb"], 3.12) > 14, "a human minimap2 index does not fit in 16 GB"
-    assert mmi["fallback_archive"].endswith(".zip")
 
 
 # --------------------------------------------------------------------------- building, for real but tiny
@@ -466,8 +465,16 @@ def test_the_salmon_index_is_built_from_ingredients_the_package_ships(rows):
     gentrome = index["source"]
     ingredients = pick(rows, "plasmodium_refs", "salmon_gentrome")["source"].split(",")
     assert gentrome in ingredients, "the index's source has to be one of the files the package ships"
-    assert index["fallback_archive"], "there has to be an archive for people who would rather download it"
     assert index["version_cmd"] == "salmon --version"
+
+
+def test_the_salmon_index_command_uses_the_tree_the_rnaseq_archive_unpacks_into(rows):
+    """Its second input is a path in the command, which no source glob checks, and the workflow looks beside it."""
+    index = pick(rows, "plasmodium_refs", "salmon_index")
+    ingredients = pick(rows, "plasmodium_refs", "salmon_gentrome")["source"].split(",")
+    named = [w[len("{root}/"):] for w in index["command"].split() if w.startswith("{root}/")]
+    assert named and set(named) <= set(ingredients)
+    assert index["outputs"] == "rnaseq_resources/salmon_index"
 
 
 def test_an_index_pinned_to_a_tool_version_is_named_after_it(rows):
@@ -514,7 +521,7 @@ def stamped_pkg(tmp_path):
             row_text(package="plasmodium_refs", artifact="stamped", kind="derived", tool=str(tool),
                      threading="single", source="genomes/Tiny.fasta", outputs="idx", out_gb="0.001",
                      ram_gb="0.1", ram_gb_floor="0.05", minutes="0.1", estimate_basis="estimated",
-                     version_cmd=f"{tool} --version", fallback_archive="an_index.zip",
+                     version_cmd=f"{tool} --version",
                      command=f"{tool} index {{out}}"),
         ]) + "\n"
     )

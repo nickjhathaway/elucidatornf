@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
-# Assemble the residual-host filter genome from sequence the reference packages already ship, so nothing new has
-# to be downloaded for it.
+# Assemble the residual-host filter genome from files of the reference tree. The host_residual_filter
+# archive has the human one already made.
 #
 #   make_host_residual_genome.sh --separation FASTA --separation-labels TSV --host FASTA [options]
 #
-#   --separation FASTA        separation_genome/<species>.fasta from the WGS resource package: the cleaned
-#                             parasite pan-genome (telomere-masked, PkH archived contigs dropped)
+#   --separation FASTA        wgs_resources/separation_genome/<species>.fasta: the cleaned parasite
+#                             pan-genome (telomere-masked, PkH archived contigs dropped)
 #   --separation-labels TSV   its contig<TAB>species table; every contig named in it becomes `parasite`
-#   --host FASTA              the UNMASKED host genome. For human samples that is the genome reference package's
-#                             host/T2T-CHM13v2.0.fasta -- unmasked on purpose: the masked host filter genomes
+#   --host FASTA              the UNMASKED host genome. For human samples that is host/T2T-CHM13v2.0.fasta of
+#                             the human archive -- unmasked on purpose: the masked host filter genomes
 #                             cannot be used here, since masking is exactly what lets these reads through
-#   --extra-host FASTA        more host sequence to include, repeatable. For human this is the WGS package's
+#   --extra-host FASTA        more host sequence to include, repeatable. For human this is
 #                             host_filter_genomes/GRCh38only_gap_regions.fasta: T2T-CHM13v2.0 is not a superset of
 #                             GRCh38, so without it the sequence GRCh38 has and T2T does not goes unfiltered here
 #                             as well. Anything given here is labelled host, like --host itself

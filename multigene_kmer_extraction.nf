@@ -18,7 +18,14 @@ main:
         if (params.species && params.species.toString().trim().toLowerCase() != "pf") {
             error "--genome_ref_dir only has k-mer sets for --species pf, give --mke_kmer_set_dir or --mke_kmer_table"
         }
-        kmer_set_dir = "${params.genome_ref_dir}/kmer_sets/multigene"
+        def tree = ResourceManifest.read(file(params.genome_ref_dir), ['multigene_kmer_sets_dir'])
+        if (tree.errors) {
+            error "Problems with --genome_ref_dir:\n  - " + tree.errors.join("\n  - ")
+        }
+        kmer_set_dir = tree.paths.multigene_kmer_sets_dir
+        if (kmer_set_dir == null) {
+            error "${params.genome_ref_dir} has no k-mer sets: ${ResourceManifest.unpackHint('multigene')}, or give --mke_kmer_set_dir or --mke_kmer_table"
+        }
         log.info "k-mer sets: ${kmer_set_dir}  [--genome_ref_dir]"
     }
     if ((kmer_set_dir == null) == (params.mke_kmer_table == null)) {
@@ -38,7 +45,7 @@ main:
     if (!kmer_table.exists()) {
         def from_ref_dir = params.mke_kmer_set_dir == null && params.mke_kmer_table == null
         error "k-mer table does not exist: ${kmer_table}" + (from_ref_dir
-            ? "\nIt is in the ${ResourceManifest.PARAMS.multigene_kmer_sets_dir} archive: unpack that in --genome_ref_dir, or give --mke_kmer_set_dir or --mke_kmer_table"
+            ? "\nTo add it, ${ResourceManifest.unpackHint('multigene')}, or give --mke_kmer_set_dir or --mke_kmer_table"
             : '')
     }
     def refs_dir = kmer_set_dir ? "${kmer_set_dir}/refs" : params.mke_kmer_refs_dir

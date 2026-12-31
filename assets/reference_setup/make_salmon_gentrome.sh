@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Put together the salmon index's ingredients from the files the reference packages already ship.
+# Put together the salmon index's ingredients from files the reference tree already has.
 #
 #   make_salmon_gentrome.sh --host2 FASTA --host2-contigs FILE --pf-genome FASTA --human FASTA [options]
 #
 #   --host2 FASTA           host2_genome.fasta: the Pf3D7 cDNA followed by the GENCODE human transcripts
 #   --host2-contigs FILE    host2_remove_contigs.txt: the names of the human half
-#   --pf-genome FASTA       pf_genome.fasta[.gz]: the Pf3D7 genome, the Pf decoys
+#   --pf-genome FASTA       genomes/Pf3D7.fasta: the Pf3D7 genome, the Pf decoys
 #   --human FASTA           a human GRCh38.p14 genome, the human decoys. Either GENCODE's GRCh38.p14.genome.fa.gz
-#                           or the core reference package's host/GRCh38.p14.fasta with --iupac-to-n
+#                           or host/GRCh38.p14.fasta of the human archive with --iupac-to-n
 #   --iupac-to-n            write N for every IUPAC ambiguity code in the human genome. NCBI's GRCh38.p14 uses
 #                           them where GENCODE writes N; with this, 702 of its 706 decoy sequences are identical
 #                           to GENCODE's (KI270825.1, KI270721.1, KI270734.1 and KI270752.1, 481 kb in all, differ)

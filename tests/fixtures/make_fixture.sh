@@ -157,6 +157,7 @@ mkdir -p resource_dir_files_gone
     printf 'param\tpath\tarchive\n'
     printf 'wgs_host_residual_filter_genome_fasta_fnp\thost_residual_filter/host_residual.fasta\trenamed_residual\n'
     printf 'wgs_host_residual_filter_contig_labels_fnp\thost_residual_filter/host_residual_contig_labels.tsv\trenamed_residual\n'
+    printf 'multigene_kmer_sets_dir\tkmer_sets/elsewhere\tmultigene\n'
 } > resource_dir_files_gone/manifest.tsv
 
 echo "fixture rebuilt: $(find "$HERE/fastq" "$HERE/resource_dir_stub" -type f | wc -l | tr -d ' ') files, $(du -sh "$HERE" | cut -f1)"

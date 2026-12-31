@@ -18,10 +18,9 @@ include { MAP_BWA as CONTAM_FILT_MAP_BWA } from '../../../modules/local/map_bwa'
 include { BAM_FILTER_BY_CHROMS as CONTAM_MINIMAP2_BAM_FILTER_BY_CHROMS } from '../../../modules/local/bam_filter_by_chroms'
 include { BAM_FILTER_BY_CHROMS as CONTAM_BWA_BAM_FILTER_BY_CHROMS } from '../../../modules/local/bam_filter_by_chroms'
 include { COMBINE_KEPT_FASTQ_PAIRS as COMBINE_CONTAM_KEPT_FASTQS } from '../../../modules/local/combine_kept_filtered_fastqs'
-include { COMBINE_FILTER_COUNT_TABLES as COMBINE_CONTAM_COUNT_TABLES } from '../../../modules/local/combine_kept_filtered_fastqs'
+include { COMBINE_FILTER_COUNT_TABLES } from '../../../modules/local/combine_kept_filtered_fastqs'
 
 include { COMBINE_KEPT_FILTERED_FASTQS } from '../../../modules/local/combine_kept_filtered_fastqs'
-include { COMBINE_KEPT_FILTERED_COUNTS } from '../../../modules/local/combine_kept_filtered_fastqs'
 
 include { RNASEQ_SALMON_INDEX_CHECK } from '../../../modules/local/rnaseq_salmon_index'
 include { RNASEQ_SALMON_INDEX_BUILD } from '../../../modules/local/rnaseq_salmon_index'
@@ -375,59 +374,23 @@ workflow RUN_RNASEQ_PROCESS_PF{
                 tuple(sid, [mm_r1, bwa_r1], [mm_r2, bwa_r2], 'contam_kept')
             })
 
-        // published beside the other filter info; what this pass caught is the point of running it
-        COMBINE_CONTAM_COUNT_TABLES(contam_filter_out
+        contam_count_tabs = contam_filter_out
             .map { sid, _mm_r1, _mm_r2, _mm_un_r1, _mm_un_r2, mm_chrom, mm_total, _bwa_r1, _bwa_r2, _bwa_un_r1, _bwa_un_r2, bwa_chrom, bwa_total ->
-                tuple(sid, fastp_trim_info_dir, [mm_chrom, mm_total, bwa_chrom, bwa_total])
-            })
+                tuple(sid, [mm_chrom, mm_total, bwa_chrom, bwa_total])
+            }
     } else {
         clean_kept = combined_kept
+        contam_count_tabs = combined_kept.map { sid, _r1, _r2 -> tuple(sid, []) }
     }
 
-    //combine the filtered counts
-    filt_counts_host1_minimap2 = host1_minimap2_filter_out.map { sid, _kept_r1, _kept_r2, _unm1, _unm2, chrom, total ->
-        tuple(sid, chrom, total)
-    }
-
-    filt_counts_host1_bwa = host1_bwa_filter_out.map { sid, _kept_r1, _kept_r2, _unm1, _unm2, chrom, total ->
-        tuple(sid, chrom, total)
-    }
-
-    filt_counts_host2_minimap2 = host2_minimap2_filter_out.map { sid, _kept_r1, _kept_r2, _unm1, _unm2, chrom, total ->
-        tuple(sid, chrom, total)
-    }
-
-    filt_counts_host2_bwa = host2_bwa_filter_out.map { sid, _kept_r1, _kept_r2, _unm1, _unm2, chrom, total ->
-        tuple(sid, chrom, total)
-    }
-    filt_counts_host1_minimap2_tagged = filt_counts_host1_minimap2.map { sid, chrom, total -> tuple(sid, 'h1_mm',  chrom, total) }
-    filt_counts_host1_bwa_tagged      = filt_counts_host1_bwa.map      { sid, chrom, total -> tuple(sid, 'h1_bwa', chrom, total) }
-    filt_counts_host2_minimap2_tagged = filt_counts_host2_minimap2.map { sid, chrom, total -> tuple(sid, 'h2_mm',  chrom, total) }
-    filt_counts_host2_bwa_tagged      = filt_counts_host2_bwa.map      { sid, chrom, total -> tuple(sid, 'h2_bwa', chrom, total) }
-
-    all_filt_counts =
-        filt_counts_host1_minimap2_tagged
-            .mix(filt_counts_host1_bwa_tagged)
-            .mix(filt_counts_host2_minimap2_tagged)
-            .mix(filt_counts_host2_bwa_tagged)
-
-    // group by sample_id; each record is [tag, chrom, total]
-    combine_filt_counts_in =
-        all_filt_counts
-            .map { sid, tag, chrom, total -> tuple(sid, [tag, chrom, total]) }
-            .groupTuple(size: 4)
-            .map { sid, recs ->
-                def byTag = recs.collectEntries { r -> [(r[0]): r] }
-                tuple(
-                    sid, fastp_trim_info_dir,
-                    byTag['h1_mm'][1],  byTag['h1_mm'][2],
-                    byTag['h1_bwa'][1], byTag['h1_bwa'][2],
-                    byTag['h2_mm'][1],  byTag['h2_mm'][2],
-                    byTag['h2_bwa'][1], byTag['h2_bwa'][2]
-                )
-            }
-    //combined_counts =
-    COMBINE_KEPT_FILTERED_COUNTS(combine_filt_counts_in)
+    // the count tables of every pass, host and contaminant, in one pair of tables per sample
+    filter_count_tabs = host1_minimap2_filter_out
+        .mix(host1_bwa_filter_out, host2_minimap2_filter_out, host2_bwa_filter_out)
+        .map { sid, _kept_r1, _kept_r2, _unm1, _unm2, chrom, total -> tuple(sid, [chrom, total]) }
+        .groupTuple(size: 4)
+        .join(contam_count_tabs, failOnMismatch: true)
+        .map { sid, host_tabs, contam_tabs -> tuple(sid, fastp_trim_info_dir, (host_tabs.flatten() + contam_tabs).sort { f -> f.name }) }
+    COMBINE_FILTER_COUNT_TABLES(filter_count_tabs)
 
 
     // quant filtered results
@@ -494,14 +457,14 @@ workflow RUN_RNASEQ_PROCESS_PF{
         .collect()
         .map { all_tabs -> tuple('kmer_sort', all_tabs, kmer_extraction_dir) })
 
-    // read accounting and QC per sample: input -> fastp -> host / non-host ->
+    // read accounting and QC per sample: input -> fastp -> host / contaminant / non-host ->
     // Pf, mycoplasma, undetermined -> sorted genes, plus salmon mapping rates
     def summary_dir = "${output_dir}/summary"
     file(summary_dir).mkdirs()
 
     sample_summary_in = trimmed_ch
         .map { sid, _r1_trim, _r2_trim, fastp_json -> tuple(sid, fastp_json) }
-        .join(COMBINE_KEPT_FILTERED_COUNTS.out.map { sid, _by_chrom, total_counts -> tuple(sid, total_counts) }, failOnMismatch: true)
+        .join(COMBINE_FILTER_COUNT_TABLES.out.map { sid, _by_chrom, total_counts -> tuple(sid, total_counts) }, failOnMismatch: true)
         .join(KMER_SET_FILTER.out.counts.map { sid, extraction, _multihit, _inverse_pairs -> tuple(sid, extraction) }, failOnMismatch: true)
         .join(KMER_SET_SORT.out.counts.map { sid, extraction, _multihit, _inverse_pairs -> tuple(sid, extraction) }, failOnMismatch: true)
         .join(INITIAL_SALMON_QUANT.out.map { sid, _quant_sf, lib_format, meta_info -> tuple(sid, meta_info, lib_format) }, failOnMismatch: true)

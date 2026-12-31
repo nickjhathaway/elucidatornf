@@ -69,3 +69,4 @@ reagent contaminant	Staphylococcus_aureus_pJS1E1222	Staphylococcus aureus	KSESXI
 reagent contaminant	Staphylococcus_haemolyticus_pSH93612	Staphylococcus haemolyticus	SH9361	CP123985.1	contam_filter	NCBI	none	ncbi_cp123985
 reagent contaminant	Staphylococcus_haemolyticus_pCCSH1212	Staphylococcus haemolyticus	CCSH-121	CP129364.1	contam_filter	NCBI	none	ncbi_cp129364
 reagent contaminant	Staphylococcus_sp_SAP108D	Staphylococcus sp.	SK85	GQ900461.1	contam_filter	NCBI	none	ncbi_gq900461
+reagent contaminant	Synthetic_construct_PRJNA679547	unidentified library sequence		PRJNA679547	contam_filter	assembled from SRR13197319, SRR13197332 and SRR25659798	four arrangements of one molecule	wichers2021_vargenes

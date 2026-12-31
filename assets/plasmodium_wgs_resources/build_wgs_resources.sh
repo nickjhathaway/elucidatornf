@@ -81,7 +81,6 @@ param wgs_host1_filter_genome_fasta_fnp "$h1"
 param wgs_host1_filter_contigs_fnp      "$HOST_DIR/T2T-CHM13v2.0_host_chroms.txt"
 param wgs_contam_filter_genome_fasta_fnp "$cf"
 param wgs_contam_filter_contigs_fnp      contam_filter/contam_myco_chroms.txt
-param host_gap_regions_fnp               "$HOST_DIR/GRCh38only_gap_regions.fasta"
 # the RNA-seq workflows take the same two filters; one tree, so they are named, not copied
 param rnaseq_host1_filter_genome_fasta_fnp  "$h1"
 param rnaseq_host1_filter_contigs_fnp       "$HOST_DIR/T2T-CHM13v2.0_host_chroms.txt"
@@ -141,7 +140,6 @@ param species_separation_contig_labels_fnp "$WGS_DIR/separation_genome/${SPECIES
 (cd "$PF_VQSR" && sha256sum --quiet -c pf_vqsr_cache.sha256)
 add "$PF_VQSR/pf_vqsr_cache.sha256" "$WGS_DIR/pf_vqsr_resources/pf_vqsr_cache.sha256"
 while read -r _ f; do add "$PF_VQSR/$f" "$WGS_DIR/pf_vqsr_resources/$f"; done < "$PF_VQSR/pf_vqsr_cache.sha256"
-param pf_vqsr_resources_dir "$WGS_DIR/pf_vqsr_resources"
 
 # the build paths in the database's manifest mean nothing elsewhere
 mkdir -p "$STAGE/$WGS_DIR/species_kmer_db"

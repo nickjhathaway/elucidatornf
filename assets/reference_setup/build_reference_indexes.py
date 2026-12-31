@@ -9,7 +9,7 @@
   --reserve-gb N         memory to leave for everything else (default 2)
   --work-dir DIR         build in this directory and move the finished index into place. Use a local disk when
                          the package is on NFS, where building in place is slower
-  --only PKG/ARTIFACT    build only these artifacts, e.g. wgs_resources/host_filter_bwa; repeatable
+  --only PKG/ARTIFACT    build only these artifacts, e.g. plasmodium_refs/host_filter_bwa; repeatable
   --pointer-mode MODE    how final_refs points into the genome reference package: symlink (default), copy, or
                          pointer-file (writes <name>.fasta.from, for filesystems with no symlinks)
   --force                rebuild even when the index is there and newer than its source
@@ -613,17 +613,10 @@ def print_plan(packages, jobs, pointers, groups, blocked, linkable, cores, budge
     if blocked:
         print()
         print(f"OUT OF MEMORY: {len(blocked)} artifact(s) need more than the {budget_gb:.1f} GB this machine has free")
-        archives = {}
         for job in blocked:
-            archives.setdefault(job.row["fallback_archive"], []).append(job)
-        for archive in sorted(archives, key=lambda a: a or ""):
-            for job in archives[archive]:
-                print(f"  {job.label():<52} needs {job.ram_gb:.1f} GB to build")
-            if archive:
-                print(f"  -> download {archive} instead of building these (see the package's README.md)")
-            else:
-                print("  -> no archive ships these: build them where there is more memory and copy them in,")
-                print("     keeping each one beside its fasta under exactly the name above")
+            print(f"  {job.label():<52} needs {job.ram_gb:.1f} GB to build")
+        print("  -> no archive ships these: build them where there is more memory and copy them in,")
+        print("     under exactly the names above")
         print("  Give --mem-gb to plan against a different amount, or --skip-blocked to build only the rest.")
 
     if no_source:
@@ -631,8 +624,6 @@ def print_plan(packages, jobs, pointers, groups, blocked, linkable, cores, budge
         print("not buildable here:")
         for job in no_source:
             print(f"  {job.label():<52} {job.reason}")
-            if job.row["fallback_archive"]:
-                print(f"      -> download {job.row['fallback_archive']}, or put its source in the package")
             if job.row["notes"]:
                 print(f"      {job.row['notes']}")
 
@@ -943,7 +934,7 @@ def main(argv=None):
     if blocked and not args.skip_blocked:
         sys.stderr.write(
             "refusing to start: the artifacts above need more memory than this machine has free. "
-            "Download the archive named above, or pass --skip-blocked to build the rest.\n"
+            "Build them on another machine and copy them in, or pass --skip-blocked to build the rest.\n"
         )
         return 1
     check_tools(groups)

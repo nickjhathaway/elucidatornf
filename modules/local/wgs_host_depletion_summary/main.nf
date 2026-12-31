@@ -78,7 +78,9 @@ process WGS_HOST_DEPLETION_RUN_SUMMARY {
     tag "host_depletion_run_summary"
     label 'process_single'
 
-    publishDir { "${pub_dir}" }, mode: 'copy', overwrite: true, pattern: "*.tsv.gz"
+    // dated because batches can share an output directory; the stamp is the one on the run's pipeline_info files
+    publishDir { "${pub_dir}" }, mode: 'copy', overwrite: true, pattern: "*.tsv.gz",
+        saveAs: { name -> "${params.trace_timestamp}_${name}" }
 
     input:
     path(sample_summaries)

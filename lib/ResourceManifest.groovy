@@ -17,6 +17,9 @@ class ResourceManifest {
 * .fasta, not host1_genome.fasta) and swapping one for another is a manifest edit. A param this class
 * does not know is an error: it is a typo, not another resource's row, because this list is the union
 * across all of them.
+*
+* Only files a workflow reads through the manifest have a row. The ones used by hand, by another pipeline
+* or through genomes.tsv are listed with their paths in the tree's README.md.
 */
 
   static final String MANIFEST = 'manifest.tsv'
@@ -31,16 +34,10 @@ class ResourceManifest {
     // the parasite genomes and annotations: the core download, which every workflow needs.
     // The HMMs and the two k-mer collections were in core until 2026-12-28 and are now archives
     // of their own, so an amplicon or PathWeaver run downloads 620 MB instead of 960
-    plasmodium_genomes_table              : 'core',
     plasmodium_species_table              : 'wgs',
     multigene_kmer_sets_dir               : 'multigene',
-    pf_drug_resistant_positions_fnp       : 'core',
     rnaseq_joint_quant_gene_sets_fnp      : 'core',
     hmm_vars                              : 'multigene',
-    hmm_vars_intron1                      : 'multigene',
-    hmm_vars_protein                      : 'multigene',
-    hmm_vars_subdomains                   : 'multigene',
-    hmm_vars_subdomains_protein           : 'multigene',
     hmm_rifins                            : 'multigene',
     hmm_stevors                           : 'multigene',
     hmm_surfins                           : 'multigene',
@@ -58,13 +55,11 @@ class ResourceManifest {
     rnaseq_host1_filter_contigs_fnp       : 'host_filter',
     rnaseq_contam_filter_genome_fasta_fnp : 'host_filter',
     rnaseq_contam_filter_contigs_fnp      : 'host_filter',
-    host_gap_regions_fnp                  : 'host_filter',
 
     // WGS-only resources
     species_screen_db_dir                 : 'wgs',
     species_separation_genome_fasta_fnp   : 'wgs',
     species_separation_contig_labels_fnp  : 'wgs',
-    pf_vqsr_resources_dir                 : 'wgs',
 
     // its own archive since 2026-12-28: it is shipped rather than built, because
     // make_host_residual_genome.sh needs the unmasked host genome from the human archive
@@ -80,10 +75,6 @@ class ResourceManifest {
     single_cell_seurat_r_object_fnp       : 'rnaseq',
     rnaseq_pf_genome_fnp                  : 'core',
     rnaseq_pf_transcripts_fnp             : 'rnaseq',
-
-    // the unmasked host genomes: their own archive, because they are the largest part of the tree
-    host_unmasked_grch38_fasta_fnp        : 'human',
-    host_unmasked_t2t_fasta_fnp           : 'human',
   ]
 
   /**

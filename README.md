@@ -751,12 +751,14 @@ Outputs, under `--outdir`:
 | Path | Contents |
 | --- | --- |
 | `host_depleted_fastqs/<sample>_R{1,2}.fastq.gz` | the reads to submit |
-| `host_filter_info/host_depletion_summary.tsv.gz` | per sample: input reads, reads filtered off as contaminant, per host and as residual host (`NA` for the contaminant and residual-host columns when that filter is off), singletons discarded, reads remaining |
+| `host_filter_info/<date>_host_depletion_summary.tsv.gz` | per sample this run depleted (not those skipped as already done): input reads, reads filtered off as contaminant, per host and as residual host (`NA` for the contaminant and residual-host columns when that filter is off), singletons discarded, reads remaining |
 | `host_filter_info/<sample>_filteredByChrom.tsv.gz` | which host contigs the filtered reads went to |
 | `host_filter_info/<sample>_totalReadCounts.tsv.gz` | raw counts per filter pass |
-| `host_filter_info/sample_name_key.tsv` | old → new sample name key from `--wgs_rename_tsv`; with merging on, one row per input file pair, so it also records which lanes went into which sample |
+| `host_filter_info/<date>_sample_name_key.tsv` | old → new sample name key from `--wgs_rename_tsv`; with merging on, one row per input file pair, so it also records which lanes went into which sample |
 | `host_residual_filter/<sample>_hostfilt_speciesAssignment.tsv` | parasite/host/ambiguous pair counts from the residual pass |
 | `discarded_singletons/<sample>_unpaired.fastq.gz` | only with `--wgs_depletion_save_unpaired` |
+
+`<date>` is the run's start time, the same as on its files in `pipeline_info`, so batches written to one `--outdir` each keep their own.
 
 ```bash
 nextflow run elucidatornf/wgs_host_depletion.nf \

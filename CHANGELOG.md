@@ -10,7 +10,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`mipwrangler.nf` stops with an error when no read pair of any sample passed**, with the reasons pairs were dropped. MIPWrangler
   finishes normally in that case, so an arms file for another panel, or one with reversed ligation arms, gave a successful run with
   empty results. Samples with no passing pairs in an otherwise good run are listed in a warning.
-- `multigene_kmer_extraction.nf` names the archive to unpack when `--genome_ref_dir` has no k-mer sets.
+
+### Reference tree: ready to publish
+
+- **`LICENSES.md` lists the terms of every outside source in the tree**, and is in the `core` archive. CC BY 4.0 covers our own work only;
+  data from other groups stays under the terms of its sources.
+- **`multigene_kmer_extraction.nf` takes the k-mer sets from the directory `manifest.tsv` names** in `--genome_ref_dir`, and names the
+  archive to unpack when there are none. The directory needs a `manifest.tsv`, which `setup_reference_tree.sh` writes.
+- **Ten params that no workflow read are gone from the tree's manifests**: `plasmodium_genomes_table`, `pf_drug_resistant_positions_fnp`,
+  `pf_vqsr_resources_dir`, `host_gap_regions_fnp`, `host_unmasked_grch38_fasta_fnp`, `host_unmasked_t2t_fasta_fnp`, `hmm_vars_intron1`,
+  `hmm_vars_protein`, `hmm_vars_subdomains` and `hmm_vars_subdomains_protein`. The files are still there, listed in its README. A tree
+  that still has those rows is refused, so update its `manifests/` and run `setup_reference_tree.sh` again.
+- **`build_reference_indexes.py` builds the salmon index in `rnaseq_resources/`**, where the workflow looks. It failed, on a path from
+  before the RNA-seq files moved there.
+- `setup_reference_tree.sh` no longer stops on a salmon index that was built after downloading, and no message points to index
+  archives, which aren't published.
+- **The RNA-seq second host filter's minimap2 index (`rnaseq_resources/host2_genome.mmi`) uses the short read preset**, like every other
+  index of the tree. It had minimap2's default k-mer size, so `setup_reference_tree.sh` stopped on the one it built itself. In two test
+  samples the pairs kept changed by 0.05% and not at all.
+
+### RNA-seq: reads the contaminant filter removed
+
+- **`rnaseq_summary.tsv.gz` has `contam_filtered_reads` and `contam_filtered_pct`**, `NA` with `--rnaseq_contam_filter false`. These reads
+  were counted in `non_host_reads`, which now leaves them out, so it is lower than in earlier runs with the filter on. No other column changes.
+  Samples kept from an earlier run in the same `--outdir` still have the old `non_host_reads` and no value in the new columns.
+- **`<sample>_totalReadCounts.tsv.gz` and `<sample>_filteredByChrom.tsv.gz` have the host passes again.** The contaminant filter's tables
+  were published under the same names and replaced them.
+
+### Contaminant filter: a library sequence of PRJNA679547
+
+- **The contaminant filter genome has four more contigs, `Synthetic_construct_PRJNA679547_1` to `_4`**, a 132-base sequence of unknown
+  origin that is up to 6% of the read pairs in 50 of that project's 56 RNA-seq runs and assembled into false `etramps` and
+  `acylCoAsynthetase` contigs. Runs without it are unchanged.
+
+### WGS host depletion: dated run files
+
+- **`wgs_host_depletion.nf`'s run summary and sample name key start with the run's date**, `<date>_host_depletion_summary.tsv.gz` and
+  `<date>_sample_name_key.tsv`. A later batch in the same `--outdir` used to replace them, and its summary only has the samples it ran.
 
 ### Reference files: only what a run needs, and errors that say what to do
 

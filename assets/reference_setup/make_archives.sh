@@ -2,25 +2,27 @@
 set -euo pipefail
 # Write one zip per archive of a built reference tree.
 #
-#   make_archives.sh [-n name] <reference tree root> <archive dir> [archive ...]
+#   make_archives.sh [-n name] [-i] <reference tree root> <archive dir> [archive ...]
 #
 #   -n  the name the zips are prefixed with and the top directory they unpack into (default: the root
 #       directory's own name). The published archives use the tree's full name rather than its bare version
 #       directory, so `plasmodium_refs/v1` is packed as plasmodium_refs_v1_core.zip and unpacks into
 #       plasmodium_refs_v1/ -- a downloaded `v1/` says nothing about what it is.
+#   -i  ingredients only, what the published record holds: don't write the index zips
 #
 # Every zip holds the same top directory -- that name -- so unzipping any subset of them in one
 # parent assembles the tree, with no instructions to follow and nothing to put in the right place by hand.
-# An archive's file list is its checksums/<archive>.md5, which is what the builder verified, plus the
-# master manifest and the root README, which every archive carries so a partial download still explains
-# itself and still reports what is missing.
+# An archive's file list is its checksums/<archive>.md5, which is what the builder verified, plus that list
+# and its manifests/<archive>.tsv.
 
-usage="usage: make_archives.sh [-n name] <reference tree root> <archive dir> [archive ...]"
+usage="usage: make_archives.sh [-n name] [-i] <reference tree root> <archive dir> [archive ...]"
 NAME=
-while getopts "n:h" opt; do
+INDEXES=1
+while getopts "n:ih" opt; do
   case $opt in
     n) NAME=$OPTARG ;;
-    h) sed -n '2,16s/^# \{0,1\}//p' "$0"; exit 0 ;;
+    i) INDEXES=0 ;;
+    h) sed -n '4,16s/^# \{0,1\}//p' "$0"; exit 0 ;;
     *) echo "$usage" >&2; exit 1 ;;
   esac
 done
@@ -43,8 +45,8 @@ ln -s "$ROOT" "$links/$name"
 cd "$links"
 
 # bwa, minimap2 and salmon indexes go in their own zip per archive: they are most of the bytes (20 GB of
-# host_filter's 38, 9.6 of rnaseq's 17) and setup_reference_tree.sh can build them instead, so a download can
-# skip them.
+# host_filter's 38, 9.6 of rnaseq's 17) and are built after download instead, so the published record leaves
+# them out.
 #
 # No two zips hold the same path. Each carries only its own manifests/<archive>.tsv and checksums/<archive>.md5,
 # and the root README and setup script ride with core alone -- otherwise unzipping a second archive asks to
@@ -67,7 +69,7 @@ for a in "${archives[@]}"; do
   log "writing ${name}_$a.zip ($(wc -l < "$links/.list_$a") files)"
   zip -q -X -@ "$ARCHIVE_DIR/${name}_$a.zip" < "$links/.list_$a"
   written+=("${name}_$a.zip")
-  if [ -s "$links/.idx_$a" ]; then
+  if [ $INDEXES = 1 ] && [ -s "$links/.idx_$a" ]; then
     log "writing ${name}_${a}_indexes.zip ($(wc -l < "$links/.idx_$a") files)"
     zip -q -X -@ "$ARCHIVE_DIR/${name}_${a}_indexes.zip" < "$links/.idx_$a"
     written+=("${name}_${a}_indexes.zip")

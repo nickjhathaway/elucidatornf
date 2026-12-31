@@ -15,7 +15,7 @@
 # Every archive of the tree carries its own checksums/<archive>.md5, so this checks whatever was
 # unpacked and leaves out what was not -- a download of just the core archive is not reported as a
 # tree with files missing. Index files listed but absent are built rather than complained about; the
-# exception is the salmon index, which is reported at the end for build_reference_indexes.py to make.
+# exception is the salmon index, which the RNA-seq workflow or build_reference_indexes.py makes.
 #
 # Needs bwa and minimap2 on the PATH, and for the genome indexing also elucidator, makeblastdb,
 # bowtie2-build and samtools; best the versions the workflows map with, so run it in their container
@@ -66,10 +66,8 @@ log "manifest.tsv: $(($(wc -l < manifest.tsv) - 1)) params from ${#manifests[@]}
 if command -v md5sum > /dev/null; then md5() { md5sum < "$1" | cut -d' ' -f1; }
 else md5() { command md5 -q "$1"; }; fi
 is_index() { case $1 in *.bwt|*.sa|*.pac|*.amb|*.ann|*.mmi) true ;; *) false ;; esac; }
-# The salmon index is also an index -- make_archives.sh puts it in the same <tree>_rnaseq_indexes.zip --
-# but this script does not build it: salmon writes it into a version-named directory, so a rebuild with a
-# different salmon changes the paths and every checksum row for it, which build_reference_indexes.py knows
-# how to do and this does not. Missing, it is reported at the end instead of failing the check.
+# The salmon index is built by build_reference_indexes.py, in a directory named for the salmon that built it, so
+# its files aren't checked against the original's; if there is none, that is reported at the end.
 is_salmon_index() { case $1 in */salmon_index*/*) true ;; *) false ;; esac; }
 # the list a file is checksummed in, so a rebuilt index is recorded where it belongs
 list_of() { grep -l "  $1\$" "${lists[@]}" | head -1; }
@@ -77,11 +75,10 @@ list_of() { grep -l "  $1\$" "${lists[@]}" | head -1; }
 log "checking $PWD: $(basename -a "${lists[@]}" | sed 's/\.md5$//' | tr '\n' ' ')"
 bad=0
 to_build=()
-needs_builder=()
 while read -r sum f; do
+  is_salmon_index "$f" && continue
   if [ ! -s "$f" ]; then
     if is_index "$f"; then to_build+=("$f")
-    elif is_salmon_index "$f"; then needs_builder+=("$f")
     else echo "missing: $f" >&2; bad=1; fi
   elif [ "$(md5 "$f")" != "$sum" ]; then
     echo "damaged (does not match its checksum list): $f" >&2; bad=1
@@ -113,7 +110,7 @@ for mmi in $mmis; do
   log "minimap2 $mmi"
   minimap2 -t "$THREADS" -x sr -d "$(build_path "$mmi")" "${mmi%.mmi}.fasta" 2> "$mmi.log" || {
     cat "$mmi.log" >&2
-    echo "minimap2 failed on $mmi. The host filter genomes need 22 GB of memory; their indexes can be downloaded instead, in the <tree>_host_filter_indexes.zip archive (see README.md)" >&2
+    echo "minimap2 failed on $mmi, see above. The host filter genome needs 22 GB of memory: with less, build it on another machine and copy it to $PWD/$mmi (see README.md)" >&2
     exit 1
   }
   install_index "$(build_path "$mmi")" "$mmi"
@@ -191,9 +188,9 @@ if [ $GENOME_INDEX = 1 ] && [ -d genomes ]; then
   fi
 fi
 
-if [ ${#needs_builder[@]} -gt 0 ]; then
-  log "not built here: ${#needs_builder[@]} salmon index files. Either unpack <tree>_rnaseq_indexes.zip, or
-  build them with the salmon that will quantify:
+if [ -d rnaseq_resources/salmon_build ] && [ ! -s rnaseq_resources/salmon_index/info.json ]; then
+  log "not built here: the salmon index. The RNA-seq workflow builds it on its first run, or build it now with
+  the salmon that will quantify:
     reference_setup/build_reference_indexes.py --only plasmodium_refs/salmon_index $PWD"
 fi
 log "complete: ${#to_build[@]} other index files built"

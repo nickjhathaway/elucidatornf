@@ -69,7 +69,8 @@ OUT OF MEMORY: 1 artifact(s) need more than the 14.0 GB this machine has free
 ```
 
 and a build refuses to start rather than failing twenty minutes in. `--skip-blocked` builds everything else and
-still reports these at the end; the exit status is non-zero while anything is left unbuilt.
+still reports these at the end; the exit status is non-zero while anything is left unbuilt. The indexes aren't published, so build
+the missing one on a machine with more memory and copy it in under the name in the message.
 
 ## What is not built here
 
@@ -87,15 +88,15 @@ package to one salmon. So the RNA-seq package ships its **ingredients** instead,
 
 | file | what |
 |---|---|
-| `salmon_build/gentrome_dual.fa.gz` | the human transcripts, the *P. falciparum* transcripts and both genomes, in that order |
-| `salmon_build/decoys_dual.txt` | the 722 genome sequence names, the decoys |
+| `rnaseq_resources/salmon_build/gentrome_dual.fa.gz` | the human transcripts, the *P. falciparum* transcripts and both genomes, in that order |
+| `rnaseq_resources/salmon_build/decoys_dual.txt` | the 722 genome sequence names, the decoys |
 
 and this script builds the index from them in about 11 minutes at 16 threads (16.4 GB of memory, 9.6 GB of
 index). Two things follow:
 
 - **Build it with the salmon that will quantify.** In practice that means running this script inside the
   pipeline image, where salmon is pinned.
-- **The index goes to `salmon_index_<version>`, and `salmon_index` is a symlink to it.** `--rnaseq_salmon_index`
+- **The index goes to `rnaseq_resources/salmon_index_<version>`, and `salmon_index` is a symlink to it.** `--rnaseq_salmon_index`
   and the reference directory both resolve `salmon_index`, so the workflow sees whichever one is current, and a
   salmon change costs one 11-minute rebuild rather than a failed run with a dead-end error. Old versions stay
   where they are until someone deletes them. An index that was downloaded under the plain name is moved aside to
@@ -117,7 +118,6 @@ with globs relative to the package root.
 | `out_gb`, `ram_gb`, `ram_gb_floor`, `minutes` | what it costs. A value ending in `x` is a multiple — of the source for a size or a memory figure, of the output for a time — so an estimate follows the size of what is being indexed. A plain number is that number |
 | `estimate_basis` | `measured ...`, with the run it came from, or `estimated` |
 | `version_cmd` | set only where the tool refuses another version's index: the command that prints its version, e.g. `salmon --version`. The index is then built as `<name>_<version>`, with `<name>` a symlink to it |
-| `fallback_archive` | the optional download to point at when a machine cannot build it, or when its source is not in the package |
 | `command` | the command line, with `{source}`, `{out}`, `{out_prefix}`, `{threads}`, `{name}` and `{root}` (the package directory, for a second input) filled in |
 | `notes` | anything a reader of the row needs |
 

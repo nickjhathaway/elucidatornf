@@ -11,7 +11,7 @@ through every step, QC, and Salmon mapping rates.
 | Directory | Contents |
 | --- | --- |
 | `summary/` | `rnaseq_summary.tsv.gz` for all samples; `<sample>_rnaseq_summary.tab.txt` per sample |
-| `fastp_and_filter_info/` | fastp QC (`<sample>.fastp.json.gz`); host-filter read counts per pass (`_totalReadCounts`) and per contig (`_filteredByChrom`) |
+| `fastp_and_filter_info/` | fastp QC (`<sample>.fastp.json.gz`); read counts of the host and contaminant filters per pass (`_totalReadCounts`) and per contig (`_filteredByChrom`) |
 | `human_removed_fastqs/` | reads left after host removal: `<sample>_kept_R1/_R2.fastq.gz` |
 | `initial_quants/` | Salmon on the trimmed reads, **before** host removal; `all_quants.tsv.gz` combines all samples |
 | `filtered_quants/` | Salmon on the host-removed reads; `all_quants.tsv.gz`; stage proportions from MuSiC (`pf_music_decomp_cell_proportions.tsv`) and InstaPrism (`pf_instaprism_fine_cell_proportions.tsv`, which also gives each fine stage's `coarse_stage`, and `pf_instaprism_course_cell_proportions.tsv`) |
@@ -25,8 +25,9 @@ through every step, QC, and Salmon mapping rates.
 ## Reading the summary
 
 - Counts are in **reads**, so each mate counts once. The Salmon columns count fragments (read pairs).
-- `input_reads` = `fastp_removed_reads` + `host_reads` + `non_host_reads`.
-- `host_reads` are the reads the two host filters removed: everything mapping to the listed host contigs (e.g. human and mycoplasma).
+- `input_reads` = `fastp_removed_reads` + `host_reads` + `contam_filtered_reads` + `non_host_reads`.
+- `host_reads` are the reads the two host filters removed: everything mapping to the listed host contigs.
+- `contam_filtered_reads` are the reads the reagent contaminant and mycoplasma filter removed after that, `NA` when it was off.
 - `pf_reads` are the non-host reads the k-mer filter assigns to Pf (sets: @PF_SETS@).
 - `sorted_gene_reads` and the per-gene columns (@GENE_SETS@) come from the k-mer sort. `kmer_extraction/kmer_sort_extractionCounts.tsv.gz` has every gene.
 

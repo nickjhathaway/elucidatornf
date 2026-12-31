@@ -2,7 +2,8 @@
 process WRITE_SAMPLE_NAME_KEY {
   tag "sample_name_key"
 
-  publishDir { meta_dir }, mode: 'copy', overwrite: true
+  // dated because batches can share an output directory; the stamp is the one on the run's pipeline_info files
+  publishDir { meta_dir }, mode: 'copy', overwrite: true, saveAs: { name -> "${params.trace_timestamp}_${name}" }
 
   input:
     val lines

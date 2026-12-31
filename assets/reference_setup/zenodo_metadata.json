@@ -1,10 +1,10 @@
 {
   "_comment": [
     "Deposit metadata for the plasmodium_refs reference tree, for zenodo_upload.py --metadata.",
-    "Fill in creators before uploading; the script refuses to send CHANGEME. License ids come from",
+    "The script refuses to send a creator that still says CHANGEME. License ids come from",
     "https://zenodo.org/api/vocabularies/licenses -- cc-by-4.0 is Creative Commons Attribution 4.0",
     "International. Keys beginning with an underscore are ignored by Zenodo.",
-    "related_identifiers carries the 14 DOIs in references.bib (one entry, the NCBI accession, has none) as isDerivedFrom, plus the pipeline repository as isSupplementTo."
+    "related_identifiers carries the DOIs of the data this is built from as isDerivedFrom, plus the pipeline repository as isSupplementTo."
   ],
   "metadata": {
     "upload_type": "dataset",
@@ -15,9 +15,9 @@
     "license": "cc-by-4.0",
     "creators": [
       {
-        "name": "CHANGEME, Family name first",
-        "affiliation": "CHANGEME",
-        "orcid": "0000-0000-0000-0000"
+        "name": "Hathaway, Nicholas",
+        "affiliation": "University of California, San Francisco",
+        "orcid": "0000-0001-9639-2894"
       }
     ],
     "keywords": [
@@ -32,7 +32,7 @@
       "k-mer",
       "bioinformatics pipeline"
     ],
-    "description": "<p>The reference data the <a href=\"https://github.com/nickjhathaway/elucidatornf\">elucidatornf</a> <em>Plasmodium</em> pipelines read: one nested tree that the WGS, RNA-seq, amplicon and primer-design workflows all point at with a single <code>--genome_ref_dir</code>.</p><p>It holds the six human-infecting <em>Plasmodium</em> species' reference genomes and annotations with their organelles re-oriented onto a common origin; cross-masked host-filter genomes that remove human reads without taking <em>Plasmodium</em> reads with them; a reagent-contaminant filter covering 25 bacteria, ten <em>Staphylococcus</em> species and four mycoplasmas; a residual-host filter for what the masked genomes leave behind; a 31-mer database that calls which species a sample contains and assigns individual read pairs to them; GATK VQSR resources for <em>P. falciparum</em>; and the RNA-seq transcriptome filter, salmon gentrome and single-cell reference.</p><p><strong>What to download.</strong> Each archive unpacks into one <code>plasmodium_refs_v1/</code> directory, so unzipping any subset of them in one parent assembles the tree. Start with <code>plasmodium_refs_v1_core.zip</code>, which carries the README, the provenance notes, the references and <code>setup_reference_tree.sh</code>; add whichever of the others the workflows you run need. Then run <code>setup_reference_tree.sh</code>, which checks every file against the checksums it shipped with and builds the indexes that are not here.</p><p><strong>Why the indexes are not here.</strong> The bwa, minimap2 and salmon indexes are rebuilt after download rather than shipped: they are more bytes than everything else together, and salmon and bwa both refuse an index written by a different version of themselves, so most users would have to rebuild them anyway.</p><p><strong>Provenance.</strong> Every genome's source, accession and build date is in <code>genome_sources.tsv</code> and <code>PROVENANCE.md</code>, and the papers the assemblies come from are in <code>references.bib</code>. Nothing here is a new assembly; the contribution is the masking, the filtering sets, the screening database and the reproducible build.</p>",
+    "description": "<p>The reference data the <a href=\"https://github.com/nickjhathaway/elucidatornf\">elucidatornf</a> <em>Plasmodium</em> pipelines read: one directory that the WGS, RNA-seq, amplicon and primer-design workflows all read from.</p><p>It holds the six human-infecting <em>Plasmodium</em> species' reference genomes and annotations with their organelles re-oriented onto a common origin; cross-masked host-filter genomes that remove human reads without taking <em>Plasmodium</em> reads with them; a reagent-contaminant filter covering 25 bacteria, ten <em>Staphylococcus</em> species, four mycoplasmas and a library sequence found in one public RNA-seq project; a residual-host filter for what the masked genomes leave behind; a 31-mer database that calls which species a sample contains and assigns individual read pairs to them; GATK VQSR resources for <em>P. falciparum</em>; and the RNA-seq transcriptome filter, salmon gentrome and single-cell reference.</p><p><strong>What to download.</strong> Each archive unpacks into one <code>plasmodium_refs_v1/</code> directory, so unzipping any subset of them in one parent assembles the tree. Start with <code>plasmodium_refs_v1_core.zip</code>, which carries the README, the provenance notes, the references and <code>setup_reference_tree.sh</code>; add whichever of the others the workflows you run need. Then run <code>setup_reference_tree.sh</code>, which checks every file against the checksums it shipped with and builds the indexes that are not here.</p><p><strong>Why the indexes are not here.</strong> The bwa, minimap2 and salmon indexes are rebuilt after download rather than shipped: they are more bytes than everything else together and quicker to build than to download, and salmon refuses an index written by a different version of itself. Building the human host filter's minimap2 index needs 22 GB of memory.</p><p><strong>Provenance.</strong> Every genome's source, accession and build date is in <code>genome_sources.tsv</code> and <code>PROVENANCE.md</code>, and the papers the assemblies come from are in <code>references.bib</code>. Nothing here is a new assembly; the contribution is the masking, the filtering sets, the screening database and the reproducible build.</p><p><strong>License.</strong> CC BY 4.0 covers our own work: the curation, masks, k-mer sets, species database, HMMs, tables and documentation. Data from other groups stays under the terms of its sources, which <code>LICENSES.md</code> in the core archive lists. This work used data from VEuPathDB.</p>",
     "related_identifiers": [
       {
         "identifier": "https://github.com/nickjhathaway/elucidatornf",
@@ -120,6 +120,54 @@
       },
       {
         "identifier": "10.1371/journal.pcbi.1000933",
+        "relation": "isDerivedFrom",
+        "resource_type": "publication-article",
+        "scheme": "doi"
+      },
+      {
+        "identifier": "10.5281/zenodo.18760865",
+        "relation": "isDerivedFrom",
+        "resource_type": "dataset",
+        "scheme": "doi"
+      },
+      {
+        "identifier": "10.5281/zenodo.7965702",
+        "relation": "isDerivedFrom",
+        "resource_type": "dataset",
+        "scheme": "doi"
+      },
+      {
+        "identifier": "10.1101/gr.203711.115",
+        "relation": "isDerivedFrom",
+        "resource_type": "publication-article",
+        "scheme": "doi"
+      },
+      {
+        "identifier": "10.1186/1471-2164-15-719",
+        "relation": "isDerivedFrom",
+        "resource_type": "publication-article",
+        "scheme": "doi"
+      },
+      {
+        "identifier": "10.1126/science.adj4088",
+        "relation": "isDerivedFrom",
+        "resource_type": "publication-article",
+        "scheme": "doi"
+      },
+      {
+        "identifier": "10.1093/nar/gkae1078",
+        "relation": "isDerivedFrom",
+        "resource_type": "publication-article",
+        "scheme": "doi"
+      },
+      {
+        "identifier": "10.1093/nar/gkab1007",
+        "relation": "isDerivedFrom",
+        "resource_type": "publication-article",
+        "scheme": "doi"
+      },
+      {
+        "identifier": "10.1017/s0031182017001329",
         "relation": "isDerivedFrom",
         "resource_type": "publication-article",
         "scheme": "doi"

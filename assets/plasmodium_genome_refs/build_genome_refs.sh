@@ -83,15 +83,13 @@ add "$REPO/assets/rnaseq_pf3d7_vsa_gene_sets.tsv" info/pf_vsa_gene_sets.tsv
 
 # host_contamination.py and reorient_organelles.py with its origins.tsv are the record of how the curated
 # genomes were made, which a download cannot reconstruct from the genomes themselves
-for f in README.md genomes.tsv genome_sources.tsv references.bib PROVENANCE.md \
+for f in README.md LICENSES.md genomes.tsv genome_sources.tsv references.bib PROVENANCE.md \
          host_contamination.py reorient_organelles.py origins.tsv; do add "$HERE/$f" "$f"; done
 # the one setup script, at the root where a download will look for it
 add "$REPO/assets/reference_setup/setup_reference_tree.sh" setup_reference_tree.sh
 while IFS= read -r f; do add "$REPO/assets/reference_setup/$f" "reference_setup/$f"; done \
-  < <(cd "$REPO/assets/reference_setup" && find . -maxdepth 1 -type f ! -name '.*' -printf '%P\n' | sort)
+  < <(cd "$REPO/assets/reference_setup" && find . -maxdepth 1 -type f ! -name '.*' ! -name 'zenodo_*' -printf '%P\n' | sort)
 
-param plasmodium_genomes_table         genomes.tsv
-param pf_drug_resistant_positions_fnp  info/pf_drug_resistant_aaPositions.tsv
 param rnaseq_joint_quant_gene_sets_fnp info/pf_vsa_gene_sets.tsv
 # the RNA-seq joint quant's salmon decoys are the Pf3D7 genome; it reads the name up to the first space, so
 # this tree's own copy serves and no second one ships
@@ -122,7 +120,8 @@ add_gz "$BEDS/vars/allVarSuperTranslatedHmmsVar2csaSubTranslatedHmms.txt" hmms/h
 add_gz "$BEDS/vars/allVarSubTranslatedHmmsVar2csaSubTranslatedHmms.txt" hmms/hmm_vars_subdomains_protein.txt.gz
 
 param multigene_kmer_sets_dir kmer_sets/multigene
-for h in vars vars_intron1 vars_protein vars_subdomains vars_subdomains_protein; do param "hmm_$h" "hmms/hmm_$h.txt.gz"; done
+# the other var models are for use by hand, so they have no param
+param hmm_vars hmms/hmm_vars.txt.gz
 for h in rifins stevors surfins; do param "hmm_$h" "hmms/hmm_$h.txt"; done
 
 stage_commit
@@ -151,8 +150,7 @@ while IFS=$'\t' read -r genome species _ _ fasta gff _; do
   add "$(human_source "$genome" fasta)" "$fasta"
   add "$(human_source "$genome" gff)" "$gff"
 done < <(tail -n +2 "$HERE/genomes.tsv")
-param host_unmasked_grch38_fasta_fnp host/GRCh38.p14.fasta
-param host_unmasked_t2t_fasta_fnp    host/T2T-CHM13v2.0.fasta
+# no params: these are found through genomes.tsv or given by path
 stage_commit
 
 log "core parts of $ROOT built: $(du -sh --apparent-size "$ROOT" | cut -f1)"

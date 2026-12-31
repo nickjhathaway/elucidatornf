@@ -48,7 +48,8 @@ docker run --rm -u $(id -u):$(id -g) -v "$PWD":"$PWD" -w "$PWD" nickjhathaway/el
 Run it again after adding an archive; it only builds what isn't there. With `core` alone it took 3.5 minutes on a busy 48-core server,
 and the finished directory is 4.1 GB. The larger archives take longer:
 
-- **`host_filter` needs 22 GB of memory** to build its minimap2 index, and about an hour for its bwa index.
+- **`host_filter` needs 22 GB of memory** to build its minimap2 index, and about an hour for its bwa index. With less memory, build the
+  `.mmi` on another machine and copy it beside its fasta; mapping with it takes about 12 GB.
 - **`host_residual_filter`** has a bwa index of about the same size.
 - **`rnaseq`** also needs a salmon index, which the setup script leaves to `reference_setup/build_reference_indexes.py` (11 minutes,
   16 GB of memory); see `rnaseq_resources/README.md`.
@@ -61,7 +62,7 @@ container that directory has to be bound too (`-B` for apptainer, `-v` for docke
 
 | path | what |
 |---|---|
-| `manifest.tsv` | which file each workflow parameter gets. Written by the setup script from `manifests/`, one list per archive |
+| `manifest.tsv` | which file each workflow parameter gets, for the files the workflows look up here. Written by the setup script from `manifests/`, one list per archive |
 | `checksums/` | one md5 list per archive; the setup script checks the ones that are there |
 | `genomes.tsv` | every genome: its species (`pf`, `pv`, `pm`, `poc`, `pow`, `pk` or `human`), whether it is that species' primary genome, and its files, relative to this directory |
 | `genomes/` | the *Plasmodium* genomes, `<genome>.fasta` |
@@ -73,7 +74,7 @@ container that directory has to be bound too (`-B` for apptainer, `-v` for docke
 | `hmms/` | *`multigene` archive.* HMMER3 models of rifins, stevors, surfins and var domains; see the table below. The var domain models are based on Rask et al. 2010 (`rask2010_var_domains` in `references.bib`), the others were built by the author of elucidatornf |
 | `host/` | *`human` archive.* The human genomes and annotations, kept apart because the tools use every genome in `genomes/` unless told which |
 | `genome_sources.tsv` | where each genome came from, what was changed, and its keys in `references.bib` |
-| `host_contamination.py` | finds and removes host sequence assembled into a parasite reference, and the annotation records on it; the genomes here have already been through it, see `PROVENANCE.md` | 
+| `host_contamination.py` | finds and removes host sequence assembled into a parasite reference, and the annotation records on it; the genomes here have already been through it, see `PROVENANCE.md` |
 | `references.bib` | the publications to credit |
 | `PROVENANCE.md` | how every file that isn't a downloaded genome was made, with the commands |
 | `setup_reference_tree.sh` | checks the files and builds missing indexes |
@@ -148,5 +149,6 @@ Put `<genome>.fasta` in `genomes/` and `<genome>.gff` in `info/gff/`, with the s
 
 The genomes in this package are other groups' work. If you use them, please cite the genomes' original publications:
 `genome_sources.tsv` lists them per genome and `references.bib` has the entries. If you use the var HMMs, please also cite
-Rask et al. 2010 (`rask2010_var_domains`, <https://doi.org/10.1371/journal.pcbi.1000933>). The sequences stay under the terms of their
-original sources.
+Rask et al. 2010 (`rask2010_var_domains`, <https://doi.org/10.1371/journal.pcbi.1000933>).
+
+Our own work here is CC BY 4.0. The data from other groups stays under the terms of its sources, which `LICENSES.md` lists.

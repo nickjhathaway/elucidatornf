@@ -1,0 +1,67 @@
+nextflow_pipeline {
+
+    name "multigene_kmer_extraction"
+    script "../multigene_kmer_extraction.nf"
+    tag 'multigene'
+    tag 'pipeline'
+
+    test("the archive with the k-mer sets is named when it was never unpacked") {
+
+        when {
+            params {
+                input_fastq_dir = "${projectDir}/tests/fixtures/fastq"
+                genome_ref_dir  = "${projectDir}/tests/fixtures/resource_dir_wgs_archive_only"
+                outdir          = "${outputDir}"
+            }
+        }
+
+        then {
+            def said = workflow.stdout.join('\n') + workflow.errorReport
+            assertAll(
+                { assert workflow.failed },
+                { assert workflow.trace.tasks().size() == 0 },
+                { assert said.contains('unpack the multigene archive') }
+            )
+        }
+    }
+
+    test("the k-mer sets come from the directory the manifest names") {
+
+        when {
+            params {
+                input_fastq_dir = "${projectDir}/tests/fixtures/fastq"
+                genome_ref_dir  = "${projectDir}/tests/fixtures/resource_dir_files_gone"
+                outdir          = "${outputDir}"
+            }
+        }
+
+        then {
+            def said = workflow.stdout.join('\n') + workflow.errorReport
+            assertAll(
+                { assert workflow.failed },
+                { assert workflow.trace.tasks().size() == 0 },
+                { assert said.contains('resource_dir_files_gone/kmer_sets/elsewhere/kmerSets.tsv.gz') }
+            )
+        }
+    }
+
+    test("a reference directory that is not there is reported") {
+
+        when {
+            params {
+                input_fastq_dir = "${projectDir}/tests/fixtures/fastq"
+                genome_ref_dir  = '/no/such/dir'
+                outdir          = "${outputDir}"
+            }
+        }
+
+        then {
+            def said = workflow.stdout.join('\n') + workflow.errorReport
+            assertAll(
+                { assert workflow.failed },
+                { assert workflow.trace.tasks().size() == 0 },
+                { assert said.contains('the reference directory does not exist: /no/such/dir') }
+            )
+        }
+    }
+}

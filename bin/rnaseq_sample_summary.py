@@ -4,11 +4,11 @@
 Every count is in reads (each mate counted), which is how fastp, BamFilterByChroms
 and extractByCountingUniqKmersFromSets all count, so the stages add up:
 
-    input_reads = fastp_removed_reads + host_reads + non_host_reads
+    input_reads = fastp_removed_reads + host_reads + contam_filtered_reads + non_host_reads
     non_host_reads = sum(filter_<set>_reads) + filter_undetermined_reads + filter_other_reads
 
-host_reads is whatever the two host filters removed: the contigs listed for each
-host, e.g. human plus mycoplasma.
+host_reads is what the two host filters removed, and contam_filtered_reads what the
+reagent contaminant and mycoplasma filter removed after them, NA when it was off.
 
 salmon counts fragments (pairs), so its counts are labelled as fragments.
 Writes one header line and one row, tab separated, to --out.
@@ -49,19 +49,24 @@ def pct(num, den):
     return f"{100.0 * num / den:.4f}" if den > 0 else "NA"
 
 
-def host_counts(rows):
-    """BamFilterByChroms totalReadCounts, combined over the four filter passes."""
-    filtered = {"host1": 0, "host2": 0}
-    kept = 0
+def filter_counts_by_kind(rows):
+    """Reads filtered per filter (host1, host2, contam) and kept by the host and the contaminant passes.
+
+    rows is BamFilterByChroms totalReadCounts of every pass. A pass that writes its unmapped
+    reads separately doesn't count them as kept, and the next pass takes them, so the kept
+    reads of a filter's passes together are what it lets through.
+    """
+    filtered = {}
+    kept = {}
     for row in rows:
+        name = row["filter"].split("_", 1)[0]
+        kind = "contam" if name == "contam" else "host"
+        kept.setdefault(kind, 0)
         count = int(float(row["count"]))
         if row["condition"].startswith("filtered"):
-            host = row["filter"].split("_", 1)[0]
-            filtered[host] = filtered.get(host, 0) + count
+            filtered[name] = filtered.get(name, 0) + count
         elif row["condition"].startswith("kept"):
-            # the last pass does not write unmapped reads separately, so its kept
-            # reads include them; together the kept reads are what goes on
-            kept += count
+            kept[kind] += count
     return filtered, kept
 
 
@@ -83,7 +88,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--sample", required=True)
     parser.add_argument("--fastp_json", required=True)
-    parser.add_argument("--host_counts", required=True, help="combined BamFilterByChroms totalReadCounts")
+    parser.add_argument("--host_counts", required=True, help="BamFilterByChroms totalReadCounts of the host and contaminant passes")
     parser.add_argument("--kmer_filter_counts", required=True, help="extractionCounts of the k-mer filter pass")
     parser.add_argument("--kmer_sort_counts", required=True, help="extractionCounts of the k-mer sort pass")
     parser.add_argument("--initial_salmon_meta", required=True)
@@ -117,17 +122,22 @@ def main():
     out["adapter_trimmed_reads"] = int(fastp.get("adapter_cutting", {}).get("adapter_trimmed_reads", 0))
     out["insert_size_peak"] = fastp.get("insert_size", {}).get("peak", "NA")
 
-    # ---- host depletion ----
-    filtered, non_host = host_counts(read_tsv(args.host_counts))
-    host = sum(filtered.values())
+    # ---- host and contaminant filters ----
+    filtered, kept = filter_counts_by_kind(read_tsv(args.host_counts))
+    contam_ran = "contam" in kept
+    contam = filtered.get("contam", 0)
+    host = sum(filtered.values()) - contam
+    non_host = kept["contam"] if contam_ran else kept["host"]
     out["host1_filtered_reads"] = filtered.get("host1", 0)
     out["host2_filtered_reads"] = filtered.get("host2", 0)
     out["host_reads"] = host
     out["host_pct"] = pct(host, input_reads)
+    out["contam_filtered_reads"] = contam if contam_ran else "NA"
+    out["contam_filtered_pct"] = pct(contam, input_reads) if contam_ran else "NA"
     out["non_host_reads"] = non_host
     out["non_host_pct"] = pct(non_host, input_reads)
-    if host + non_host != passed:
-        print(f"warning: {args.sample}: host + non-host reads ({host + non_host}) != fastp passed reads ({passed})",
+    if host + contam + non_host != passed:
+        print(f"warning: {args.sample}: host + contaminant + non-host reads ({host + contam + non_host}) != fastp passed reads ({passed})",
               file=sys.stderr)
 
     # ---- k-mer filter pass: what the non-host reads are ----

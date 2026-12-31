@@ -33,44 +33,6 @@ process COMBINE_KEPT_FILTERED_FASTQS{
 }
 
 
-process COMBINE_KEPT_FILTERED_COUNTS{
-    publishDir { "${pub_dir}" }, mode: 'copy', overwrite: true, pattern: "*.tsv.gz"
-
-    tag "${sample_id} combine kept counts"
-
-    label 'process_single'
-
-    input:
-    tuple val(sample_id), val(pub_dir),
-                          path(kept_host1_minimap2_filteredByChrom),
-                          path(kept_host1_minimap2_totalReadCounts),
-                          path(kept_host1_bwa_filteredByChrom),
-                          path(kept_host1_bwa_totalReadCounts),
-                          path(kept_host2_minimap2_filteredByChrom),
-                          path(kept_host2_minimap2_totalReadCounts),
-                          path(kept_host2_bwa_filteredByChrom),
-                          path(kept_host2_bwa_totalReadCounts)
-
-    output:
-    tuple val(sample_id),
-          path("${sample_id}_filteredByChrom.tsv.gz"),
-          path("${sample_id}_totalReadCounts.tsv.gz")
-
-    script:
-
-    """
-    elucidator rBind --contains _filteredByChrom.tab.txt --delim tab --header  --out ${sample_id}_filteredByChrom.tsv.gz
-    elucidator rBind --contains _totalReadCounts.tab.txt --delim tab --header  --out ${sample_id}_totalReadCounts.tsv.gz
-    """
-
-    stub:
-    """
-    echo | gzip > ${sample_id}_filteredByChrom.tsv.gz
-    echo | gzip > ${sample_id}_totalReadCounts.tsv.gz
-    """
-}
-
-
 // any number of BamFilterByChroms count tables, row-bound into one pair of tables.
 // Every row carries the pass it came from in its `filter` column, so a consumer
 // selects passes from there rather than from separate files.
