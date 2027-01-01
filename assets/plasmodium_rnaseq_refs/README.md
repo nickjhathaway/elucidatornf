@@ -60,7 +60,7 @@ A shipped index would therefore pin the package to one salmon.
 
 So this package ships `salmon_build/` — the gentrome and the decoy list, 1.1 GB — and the setup builds the index from
 them with whatever salmon is going to do the quantifying, which takes **about 11 minutes at 16 threads** (16.4 GB of
-memory, 9.6 GB of index, measured on arwen in December 2026). The index goes to `salmon_index_<version>` with
+memory, 9.6 GB of index, measured in December 2026). The index goes to `salmon_index_<version>` with
 `salmon_index` pointing at it, so several can sit side by side and a salmon change costs a rebuild rather than a
 failed run:
 

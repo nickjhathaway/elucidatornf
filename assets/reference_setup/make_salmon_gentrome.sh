@@ -18,7 +18,7 @@
 #
 # **The order matters.** salmon breaks ties between equally good transcripts by their order in the gentrome, so the
 # human transcripts go first, which is the opposite of the order host2_genome.fasta holds them in: building it the
-# other way round moved Pf counts on raw reads by 0.15-1.7% (arwen, 2 samples, December 2026). This script puts them
+# other way round moved Pf counts on raw reads by 0.15-1.7% (2 samples, December 2026). This script puts them
 # in the right order; concatenating host2_genome.fasta as it stands does not.
 set -euo pipefail
 

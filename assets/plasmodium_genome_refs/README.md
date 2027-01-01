@@ -1,7 +1,8 @@
 # Plasmodium reference files
 
 The reference files that elucidatornf's workflows and elucidator's primer pool design use, in one directory: 20 *Plasmodium* genomes
-from six species with their annotations, *P. falciparum* drug resistance positions, k-mer sets and HMMs for multigene families, and
+from the six human-infecting species (*P. falciparum*, *P. malariae*, *P. vivax*, *P. knowlesi*, *P. ovalecurtisi* and
+*P. ovalewallikeri*) with their annotations, *P. falciparum* drug resistance positions, k-mer sets and HMMs for multigene families, and
 the host, contaminant, WGS and RNA-seq resources. It is published as eight archives, so you only download what you need.
 It replaces the files of <https://github.com/nickjhathaway/plasmodium_genomes>.
 
@@ -26,6 +27,16 @@ It replaces the files of <https://github.com/nickjhathaway/plasmodium_genomes>.
 | `plasmodium_refs_v1_rnaseq.zip` | 2.1 GB | `rnaseq_resources/`: the transcript filter, what the salmon index is built from, the single-cell reference |
 | `plasmodium_refs_v1_human.zip` | 2.1 GB | `host/`: GRCh38.p14 and T2T-CHM13v2.0, unmasked, with annotations |
 
+To download on a server, set `RECORD` to the number at the end of the Zenodo record's address and list the archives you need:
+
+```bash
+RECORD=<number>
+for a in core multigene; do wget -c "https://zenodo.org/records/$RECORD/files/plasmodium_refs_v1_$a.zip"; done
+```
+
+Run the same commands again to resume an interrupted download. A link copied from the record's page ends in `?download=1`; leave that
+off, or `wget` makes it part of the file name. The page lists each archive's md5, to compare with `md5sum plasmodium_refs_v1_*.zip`.
+
 ## Setup after downloading
 
 Unzip the archives in the same place. They all unpack into `plasmodium_refs_v1/`, and no two hold the same file:
@@ -44,6 +55,8 @@ apptainer exec oras://ghcr.io/nickjhathaway/elucidator-sif:develop bash plasmodi
 ```bash
 docker run --rm -u $(id -u):$(id -g) -v "$PWD":"$PWD" -w "$PWD" nickjhathaway/elucidator:develop bash plasmodium_refs_v1/setup_reference_tree.sh
 ```
+
+If it reports a damaged file, unzip that file's archive again and rerun it. For a damaged index, delete the index and rerun it.
 
 Run it again after adding an archive; it only builds what isn't there. With `core` alone it took 3.5 minutes on a busy 48-core server,
 and the finished directory is 4.1 GB. The larger archives take longer:

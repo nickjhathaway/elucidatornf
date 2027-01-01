@@ -24,7 +24,7 @@ python3 assets/reference_setup/build_reference_indexes.py --plan plasmodium_refs
 
 It prints, per tool, how many artifacts are missing, how large they will be, how much memory the largest needs, how
 many will run at once on this machine and how long it should take, then the total. Nothing is built. Times and sizes
-marked `~` are estimated from the size of what is being indexed; the rest come from timed builds on njh, which
+marked `~` are estimated from the size of what is being indexed; the rest come from timed builds, which
 `estimate_basis` in the manifest names.
 
 Then build, with the tools the workflows use, which means in their container:

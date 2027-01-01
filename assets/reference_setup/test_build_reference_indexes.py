@@ -3,10 +3,6 @@
 
   pytest assets/reference_setup/
 
-on this machine, with the one conda environment that has both pytest and the lab's packages:
-
-  ~/.local/share/mamba/envs/plasgenomicsutils/bin/python -m pytest assets/reference_setup/
-
 Nothing here builds a real index: the end-to-end tests index a 200 bp synthetic fasta with samtools
 faidx, and skip when samtools is not on the PATH.
 """
@@ -101,7 +97,7 @@ def test_pointer_rows_say_where_their_names_come_from(rows):
 
 
 def test_the_measured_estimates_reproduce_what_was_measured(rows):
-    """The njh measurements the factors were fitted to, so a careless edit to them fails here."""
+    """The measurements the factors were fitted to, so a careless edit to them fails here."""
     mmi = pick(rows, "plasmodium_refs", "host_filter_minimap2")
     assert bri.estimate(mmi["out_gb"], 3.12) == pytest.approx(8.84, abs=0.05)
     assert bri.estimate(mmi["ram_gb"], 3.12) == pytest.approx(22.5, abs=0.3)
@@ -632,7 +628,7 @@ def gentrome_names(root):
 
 
 def test_the_gentrome_puts_the_human_transcripts_first(rnaseq_parts):
-    """Ties go by order in the gentrome: Pf first moved Pf counts 0.15-1.7% (arwen, December 2026)."""
+    """Ties go by order in the gentrome: Pf first moved Pf counts 0.15-1.7% (December 2026)."""
     out = run_gentrome(rnaseq_parts)
     assert out.returncode == 0, out.stdout + out.stderr
     assert gentrome_names(rnaseq_parts) == [

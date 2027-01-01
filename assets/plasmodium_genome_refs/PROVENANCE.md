@@ -109,7 +109,7 @@ elucidator findUniqKmersFromGenomeSubRegionsMultiple --bedFnp regions.tsv --dout
 
 `--dout` writes the whole set: the k-mer tables, and the regions (`beds/`) and sequences (`refs/`) each set came from,
 which are all in this directory. `regions.tsv` is the region list as it was given, except that the bed paths were
-shortened to the file names, since the originals point into njh's `beds/` tree.
+shortened to the file names, since the originals point into the `beds/` tree of the server it was built on.
 
 ### `kmer_sets/rnaseq/`
 
@@ -142,7 +142,7 @@ The gene-family regions of the sort table (rifins, stevors, surfins, clags, vars
 descriptions of each family, and the single-copy genes of interest from their transcripts. The var and rifin regions
 are whole genes; `stevors_hmm_determined.bed` is the stevor regions found by the stevor HMM below.
 
-*Checked:* both RNA-seq tables and the multigene set were rebuilt on njh from these commands and from the same
+*Checked:* both RNA-seq tables and the multigene set were rebuilt from these commands and from the same
 region lists; the k-mers, their sets and the `nonUniqueKmers_` files are identical to the packaged ones.
 
 ## HMMs

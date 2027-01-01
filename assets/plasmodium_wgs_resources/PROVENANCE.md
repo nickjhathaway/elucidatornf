@@ -67,8 +67,9 @@ mosdepth --by 1000 <per-assembly depth>
 
 The host genome uses the **max** rule: a bin is masked when any single assembly reaches 10x there.
 The per-species genomes elsewhere sum depth across a species' assemblies instead, which is a lower bar the more
-assemblies a species has — it made the Pf mask 28.9 Mb against 2.3 Mb under the max rule. Masked in the end: T2T 2,424
-regions (2,684,400 bp), in `host_filter_genomes/masks/`.
+assemblies a species has — it made the Pf mask 28.9 Mb against 2.3 Mb under the max rule. Masked in the end: T2T 2,407
+regions (2,664,700 bp), one of them on the mitochondrion, in `host_filter_genomes/masks/`. Another 18 regions (21,800 bp) had been
+masked because of parasite contigs that §2b and the curation removed; they are unmasked in the genome and not in the list.
 
 A host-filter genome is the six pan-genomes, then the twice-masked human, then the GRCh38-only gap set of the next
 subsection, in that order (mycoplasma is in the reagent contaminant filter alone, so host counts are host only), with `_contig_labels.tsv` giving each contig's species. `<ref>_host_chroms.txt` lists the contigs
@@ -96,10 +97,8 @@ Found with `host_contamination.py` (shipped in `plasmodium_genome_refs`) against
 GCF_049350105.2 and the two New World monkeys the *P. vivax* lab lines are passaged in. Ten of the twelve contaminated
 PkH contigs are macaque, the passage host.
 
-The human mitochondrion `NC_012920.1` was also added to host1, unmasked, and to its removal list. The NCBI T2T assembly
-has no mitochondrion, so host1 had never carried one. It is unmasked because the cross-mask of §2 had marked 3.1 kb of
-chrM as parasite-like solely on the strength of `PKNH_00_v2_archived_contig_40`, a macaque NUMT that is now gone; with it
-removed, no reference puts a single simulated read on chrM.
+The human mitochondrion `NC_012920.1` was also added to host1 and to its removal list. The NCBI T2T assembly has no
+mitochondrion, so host1 had never carried one. Its bases 1951-4050 (2,100 bp, 16S rRNA and ND1) are masked by the rule of §2.
 
 ### GRCh38-only human sequence appended to host1
 

@@ -116,7 +116,10 @@ ARCHIVE=wgs
 stage_init
 WGS_DIR=wgs_resources
 
-add_dir "$REFS/separation_genome" "$WGS_DIR/separation_genome"
+# its .md5 holds the build paths, which mean nothing elsewhere; checksums/wgs.md5 covers these files
+for f in "$REFS"/separation_genome/*; do
+  case $f in *.md5) ;; *) add "$f" "$WGS_DIR/separation_genome/$(basename "$f")" ;; esac
+done
 for f in "$KMER_DB"/*; do
   case $(basename "$f") in md5sum.txt|manifest.json) ;; *) add "$f" "$WGS_DIR/species_kmer_db/$(basename "$f")" ;; esac
 done
@@ -143,7 +146,7 @@ while read -r _ f; do add "$PF_VQSR/$f" "$WGS_DIR/pf_vqsr_resources/$f"; done < 
 
 # the build paths in the database's manifest mean nothing elsewhere
 mkdir -p "$STAGE/$WGS_DIR/species_kmer_db"
-sed -E 's#("(derivedFrom|subsetDir)" : ")[^"]*/#\1#' "$KMER_DB/manifest.json" > "$STAGE/$WGS_DIR/species_kmer_db/manifest.json"
+sed -E 's#(": ?")/[^"]*/#\1#' "$KMER_DB/manifest.json" > "$STAGE/$WGS_DIR/species_kmer_db/manifest.json"
 for f in README.md PROVENANCE.md genome_sources.tsv references.bib; do cp "$HERE/$f" "$STAGE/$WGS_DIR/$f"; done
 
 recorded_by_source "$REFS"/final_genomes/*.md5 "$REFS"/separation_genome/*.md5 "$KMER_DB/md5sum.txt"
